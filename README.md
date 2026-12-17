@@ -1,7 +1,7 @@
 # TNMC | Trans Neural Motion Compression
 
 An experimental, transport-independent Unity package for compressing Humanoid poses.
-Train a model on your own motion clips, send one fixed-size byte array per pose,
+Train a model on your own motion clips, choose a byte budget per pose,
 then decode the pose with C# or HLSL. No TSMP, VRChat SDK or neural runtime is required.
 
 - [Install, train and run a loopback](Packages/com.kibalab.tnmc/README.md)

@@ -7,6 +7,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from adaptive import AdaptiveAutoencoder
+
 
 def read(path):
     with path.open("rb") as file:
@@ -27,8 +29,8 @@ def read(path):
 
 def project(q, reference):
     w = (q * reference).sum(-1, keepdim=True)
-    v = reference[:, 3:] * q[..., :3] - reference[:, :3] * q[..., 3:]
-    v -= torch.linalg.cross(reference[None, :, :3], q[..., :3])
+    v = reference[..., 3:] * q[..., :3] - reference[..., :3] * q[..., 3:]
+    v -= torch.linalg.cross(reference[..., :3].expand_as(v), q[..., :3])
     sign = w
     for i in range(3):
         sign = torch.where(sign == 0, v[..., i:i+1], sign)
@@ -42,6 +44,8 @@ def relative(x):
 
 
 class Autoencoder(nn.Module):
+    layout = b""
+
     def __init__(self, x, k):
         super().__init__()
         d = x.shape[1]
@@ -64,25 +68,30 @@ class Autoencoder(nn.Module):
         z = latent + (quantized - latent).detach()
         return self.decoder(torch.cat((z, z.square()), dim=1))
 
-    @torch.no_grad()
-    def save(self, path, ids, reference):
-        header = struct.pack("<4sII", b"TNM1", len(ids), self.encoder.out_features)
-        bias = self.encoder.bias - self.encoder.weight @ self.center
-        data = bytearray(header + ids)
-        data.extend(reference.numpy().astype("<f4").tobytes())
-        for layer, b in ((self.encoder, bias), (self.decoder, self.decoder.bias)):
-            rows = torch.cat((b[:, None], layer.weight), dim=1)
-            if not torch.isfinite(rows).all():
-                raise ValueError("Training diverged")
-            data.extend(rows.cpu().numpy().astype("<f4").tobytes())
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-
 
 @torch.no_grad()
-def report(label, x, y):
-    cos = (relative(x) * relative(y)).sum(-1).abs()
-    degrees = torch.rad2deg(2 * torch.acos(cos.clamp(0, 1)))
+def save(model, path, ids, reference):
+    magic = b"TNM2" if model.layout else b"TNM1"
+    header = struct.pack("<4sII", magic, len(ids), model.encoder.out_features)
+    bias = model.encoder.bias - model.encoder.weight @ model.center
+    data = bytearray(header + ids + model.layout)
+    data.extend(reference.numpy().astype("<f4").tobytes())
+    for layer, b in ((model.encoder, bias), (model.decoder, model.decoder.bias)):
+        rows = torch.cat((b[:, None], layer.weight), dim=1)
+        if not torch.isfinite(rows).all():
+            raise ValueError("Training diverged")
+        data.extend(rows.cpu().numpy().astype("<f4").tobytes())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def angles(a, b):
+    d = (a - b).norm(dim=-1)
+    s = (a + b).norm(dim=-1)
+    return torch.rad2deg(4 * torch.atan2(torch.minimum(d, s), torch.maximum(d, s)))
+
+
+def report(label, x, degrees):
     moving = (x.reshape(len(x), -1, 3).std(0, unbiased=False).amax(-1) > 0.01)
     for group, errors in (("all", degrees), ("moving", degrees[:, moving])):
         if errors.numel():
@@ -90,12 +99,36 @@ def report(label, x, y):
                   f"p95={torch.quantile(errors, 0.95):.3f} max={errors.max():.3f} deg")
 
 
+@torch.no_grad()
+def evaluate(model, test, packet, slots):
+    source = relative(test)
+    decoded = relative(model(test))
+    degrees = angles(source, decoded)
+    report("base", test, degrees)
+    if not slots:
+        return
+    residual = project(source, decoded).reshape(len(test), -1, 3)
+    peak = residual.abs().amax(-1, keepdim=True)
+    bands = torch.tensor([1 / 64, 1 / 8, 0.5, 4])
+    scale = 127 / bands[torch.bucketize(peak, bands[:-1])]
+    quantized = (residual * scale).round().clamp(-127, 127) / scale
+    selected, indices = degrees.topk(slots, dim=1)
+    mask = torch.zeros_like(degrees, dtype=torch.bool).scatter_(1, indices, selected > 1.5)
+    remaining = angles(relative(residual), relative(quantized))
+    report("corrected", test, torch.where(mask, remaining, degrees))
+    average = packet - 4 * slots + 4 * mask.sum().item() / len(test)
+    print(f"estimated packet mean={average:.2f} bytes at 1.5 deg threshold")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Train a TNMC pose model")
     parser.add_argument("poses", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--test", type=Path)
-    parser.add_argument("--latent", type=int, choices=range(4, 129, 4))
+    size = parser.add_mutually_exclusive_group()
+    size.add_argument("--latent", type=int, choices=range(4, 129, 4), help="Legacy TNM1 latent width")
+    size.add_argument("--packet-bytes", type=int, default=96, help="TNM2 packet ceiling including corrections")
+    parser.add_argument("--corrections", type=int, choices=range(9))
     parser.add_argument("--steps", type=int, default=3000)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     args = parser.parse_args()
@@ -106,33 +139,46 @@ def main():
     ids, q = read(args.poses)
     reference = torch.linalg.eigh(torch.einsum("bji,bjk->jik", q, q))[1][:, :, -1].contiguous()
     train = project(q, reference)
-    if args.latent is None:
-        args.latent = min(64, (train.shape[1] - 1) // 4 * 4)
-    if not 0 < args.latent < train.shape[1] or train.var(0, unbiased=False).max() < 1e-7:
+    if (args.latent and args.latent >= train.shape[1]) or train.var(0, unbiased=False).max() < 1e-7:
         parser.error("Training requires motion and a bottleneck narrower than the input")
+    if args.latent and args.corrections is not None:
+        parser.error("Corrections require TNM2")
+    corrections = 0 if args.latent else (1 if args.corrections is None else args.corrections)
+    if len(ids) < 2 or corrections > len(ids):
+        parser.error("Use at least two non-Hips joints and no more correction slots than joints")
+    if args.packet_bytes % 4 or not 36 + 4 * corrections <= args.packet_bytes <= 264:
+        parser.error("Use a multiple of four with room for the header, latent and corrections (max 264)")
     if args.test:
         test_ids, test = read(args.test)
         if test_ids != ids or args.test.resolve() == args.poses.resolve():
             parser.error("Use a separate test set with the same bone layout")
         test = project(test, reference)
-    model = Autoencoder(train, args.latent).to(args.device)
+    if args.latent:
+        model = Autoencoder(train, args.latent)
+        packet = 32 + args.latent
+    else:
+        model = AdaptiveAutoencoder(train, args.packet_bytes, corrections)
+        packet = model.base_bytes + 4 * corrections
+    model = model.to(args.device)
     train = train.to(args.device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.steps, eta_min=0.00002)
+    rate = 0.001 if args.latent else 0.00002
+    optimizer = torch.optim.Adam(model.parameters(), lr=rate)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.steps, eta_min=rate * 0.02)
     for _ in range(args.steps):
         x = train[torch.randint(len(train), (256,), device=train.device)]
+        if not args.latent:
+            x = x + 0.01 * torch.randn_like(x)
         loss = F.mse_loss(model(x), x)
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         optimizer.step()
         schedule.step()
     model = model.cpu().eval()
-    model.save(args.output, ids, reference)
-    print(f"train frames={len(train)} joints={len(ids)} packet={32 + args.latent} bytes")
+    save(model, args.output, ids, reference)
+    print(f"train frames={len(train)} joints={len(ids)} latent={model.encoder.out_features} max packet={packet} bytes")
     if args.test:
         print(f"test frames={len(test)}")
-        with torch.no_grad():
-            report("test", test, model(test))
+        evaluate(model, test, packet, corrections)
 
 
 if __name__ == "__main__":

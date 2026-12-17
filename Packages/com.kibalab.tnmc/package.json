@@ -1,6 +1,6 @@
 {
   "name": "com.kibalab.tnmc",
-  "version": "0.1.0-preview.1",
+  "version": "0.1.0-preview.2",
   "displayName": "TNMC - Trans Neural Motion Compression",
   "description": "Frame-independent learned compression for humanoid poses, with CPU and shader decoders.",
   "unity": "2022.3",

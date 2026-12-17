@@ -6,21 +6,24 @@ using UnityEngine;
 
 namespace K13A.TNMC.Editor
 {
-    [ScriptedImporter(1, "tnmc")]
+    [ScriptedImporter(2, "tnmc")]
     internal sealed class ModelImporter : ScriptedImporter
     {
         public override void OnImportAsset(AssetImportContext ctx)
         {
             using var file = File.OpenRead(ctx.assetPath);
             using var reader = new BinaryReader(file);
-            if (reader.ReadUInt32() != 0x314D4E54) throw new InvalidDataException("Expected TNM1.");
+            uint magic = reader.ReadUInt32();
+            if (magic != 0x314D4E54 && magic != 0x324D4E54) throw new InvalidDataException("Expected TNM1 or TNM2.");
+            bool adaptive = magic == 0x324D4E54;
             int n = reader.ReadInt32();
             int k = reader.ReadInt32();
-            if (n < 1 || n > 54 || k < 4 || k > 128 || k % 4 != 0 || k >= 3 * n)
+            if (n < 1 || n > 54 || k < 4 || k > 128 || k % 4 != 0 || k > 3 * n || (!adaptive && k == 3 * n))
                 throw new InvalidDataException("Invalid TNMC dimensions.");
             int encodeLength = k * (3 * n + 1);
             int decodeLength = 3 * n * (2 * k + 1);
-            if (file.Length != 12 + n + 4 * (4 * n + encodeLength + decodeLength))
+            int layoutBytes = adaptive ? 1 + k / 4 : 0;
+            if (file.Length != 12 + n + layoutBytes + 4 * (4 * n + encodeLength + decodeLength))
                 throw new InvalidDataException("Incorrect TNMC file length.");
             byte[] ids = reader.ReadBytes(n);
             int last = 0;
@@ -30,6 +33,16 @@ namespace K13A.TNMC.Editor
                     throw new InvalidDataException("Expected unique ascending non-hips Humanoid bone IDs.");
                 last = id;
             }
+            int slots = adaptive ? reader.ReadByte() : 0;
+            if (slots > 8 || slots > n) throw new InvalidDataException("Invalid correction count.");
+            byte[] widths = adaptive ? reader.ReadBytes(k / 4) : Array.Empty<byte>();
+            int dataBits = 8 * ((k + 15) / 16);
+            foreach (byte bits in widths)
+            {
+                if (bits < 2 || bits > 12) throw new InvalidDataException("Invalid latent bit width.");
+                dataBits += 4 * bits;
+            }
+            int baseBytes = TNMCCodec.PrefixSize + (adaptive ? 4 * ((dataBits + 31) / 32) : k);
             var reference = new Quaternion[n];
             for (int i = 0; i < n; i++)
             {
@@ -45,13 +58,13 @@ namespace K13A.TNMC.Editor
             var prefix = new byte[12];
             prefix[0] = (byte)'T';
             prefix[1] = (byte)'N';
-            prefix[2] = 1;
+            prefix[2] = adaptive ? (byte)2 : (byte)1;
             prefix[3] = (byte)k;
             Array.Copy(hash.ComputeHash(file), 0, prefix, 4, 8);
 
-            Texture2D texture = PackDecoder(ids, prefix, reference, decoder);
+            Texture2D texture = PackDecoder(ids, prefix, reference, decoder, widths, slots, baseBytes);
             var model = ScriptableObject.CreateInstance<TNMCModel>();
-            model.Initialize(ids, prefix, reference, encoder, decoder, texture);
+            model.Initialize(ids, prefix, reference, encoder, decoder, widths, slots, baseBytes, texture);
             ctx.AddObjectToAsset("model", model);
             ctx.AddObjectToAsset("weights", texture);
             ctx.SetMainObject(model);
@@ -69,13 +82,25 @@ namespace K13A.TNMC.Editor
             return weights;
         }
 
-        private static Texture2D PackDecoder(byte[] ids, byte[] header, Quaternion[] reference, float[] weights)
+        private static Texture2D PackDecoder(byte[] ids, byte[] header, Quaternion[] reference, float[] weights,
+            byte[] widths, int slots, int baseBytes)
         {
-            int width = 1 + header[3] / 2;
+            int weightColumns = 1 + header[3] / 2;
+            int width = widths.Length == 0 ? weightColumns : Math.Max(weightColumns, 4 + widths.Length);
             int height = 1 + ids.Length * 3;
             var pixels = new Color[width * height];
             for (int i = 0; i < 3; i++)
                 pixels[i] = new Color(header[4*i], header[4*i+1], header[4*i+2], header[4*i+3]);
+            if (widths.Length > 0)
+            {
+                int bit = 8 * (TNMCCodec.PrefixSize + (header[3] + 15) / 16);
+                pixels[3] = new Color(baseBytes, slots, 0, 0);
+                for (int i = 0; i < widths.Length; i++)
+                {
+                    pixels[i + 4] = new Color(bit, widths[i], 0, 0);
+                    bit += 4 * widths[i];
+                }
+            }
             int offset = 0;
             for (int row = 1; row < height; row++)
             {
@@ -83,7 +108,7 @@ namespace K13A.TNMC.Editor
                 Quaternion q = reference[joint];
                 int axis = (row - 1) % 3;
                 pixels[row * width] = new Color(weights[offset++], ids[joint], q[axis], q.w);
-                for (int col = 1; col < width; col++)
+                for (int col = 1; col < weightColumns; col++)
                 {
                     pixels[row * width + col] = new Color(weights[offset], weights[offset + 1],
                         weights[offset + 2], weights[offset + 3]);

@@ -6,6 +6,7 @@ namespace K13A.TNMC
     public sealed class TNMCHumanoid : MonoBehaviour
     {
         [SerializeField] private TNMCModel model;
+        [Range(0, 180)] public float correctionThresholdDegrees = TNMCCodec.DefaultCorrectionThreshold;
         private TNMCModel _bound;
         private Animator _animator;
         private Avatar _avatar;
@@ -41,15 +42,22 @@ namespace K13A.TNMC
         }
 
         public bool TryEncode(byte[] packet)
+            => TryEncode(packet, out _);
+
+        public bool TryEncode(byte[] packet, out int bytesWritten)
         {
+            bytesWritten = 0;
             if (!Ready()) return false;
+            _codec.CorrectionThresholdDegrees = correctionThresholdDegrees;
             for (int i = 0; i < _bones.Length; i++) _rotations[i] = _bones[i].localRotation;
-            return _codec.TryEncode(_hips.localPosition, _hips.localRotation, _rotations, packet);
+            return _codec.TryEncode(_hips.localPosition, _hips.localRotation, _rotations, packet, out bytesWritten);
         }
 
-        public bool TryApply(byte[] packet)
+        public bool TryApply(byte[] packet) => TryApply(packet, packet?.Length ?? 0);
+
+        public bool TryApply(byte[] packet, int length)
         {
-            if (!Ready() || !_codec.TryDecode(packet, _rotations, out var pos, out var rotation)) return false;
+            if (!Ready() || !_codec.TryDecode(packet, length, _rotations, out var pos, out var rotation)) return false;
             _hips.localPosition = pos;
             _hips.localRotation = rotation;
             for (int i = 0; i < _bones.Length; i++) _bones[i].localRotation = _rotations[i];

@@ -8,15 +8,85 @@ Texture2D<float4> _MainTex;
 #define TNMC_LOAD4(i) round(_MainTex.Load(int3(i, 0, 0)) * 255.0)
 #endif
 
+uint TNMCByte(uint offset)
+{
+    uint4 b = (uint4)TNMC_LOAD4(offset >> 2);
+    return b[offset & 3u];
+}
+
+uint TNMCWord(uint index)
+{
+    uint4 b = (uint4)TNMC_LOAD4(index);
+    return b.x | (b.y << 8) | (b.z << 16) | (b.w << 24);
+}
+
 bool TNMCMatches(uint bytes)
 {
     uint width, height;
     _TNMCWeights.GetDimensions(width, height);
-    if (width < 3 || bytes != 32 + 2 * (width - 1)) return false;
+    if (width < 3 || height < 4 || bytes < 32) return false;
+    uint4 header = (uint4)_TNMCWeights.Load(int3(0, 0, 0));
+    uint4 packet = (uint4)TNMC_LOAD4(0);
+    if (any(header.xyz != packet.xyz)) return false;
     [unroll]
-    for (uint i = 0; i < 3; i++)
+    for (uint i = 1; i < 3; i++)
         if (any(TNMC_LOAD4(i) != _TNMCWeights.Load(int3(i, 0, 0)))) return false;
+    if (header.z == 1) return bytes == 32 + header.w && packet.w == header.w;
+    if (header.z != 2) return false;
+    uint2 sizes = (uint2)_TNMCWeights.Load(int3(3, 0, 0)).xy;
+    uint actual = sizes.x + 4 * packet.w;
+    if (packet.w > sizes.y || (bytes != actual && bytes != sizes.x + 4 * sizes.y)) return false;
+    [loop]
+    for (uint block = 0; block < (header.w + 15) / 16; block++)
+        if (TNMCByte(32 + block) == 0) return false;
+    uint2 seen = 0;
+    [loop]
+    for (uint offset = sizes.x; offset < bytes; offset += 4)
+    {
+        uint4 entry = (uint4)TNMC_LOAD4(offset / 4);
+        if (offset >= actual)
+        {
+            if (any(entry != 0)) return false;
+            continue;
+        }
+        uint joint = entry.x & 63u;
+        uint bit = 1u << (joint & 31u);
+        uint2 flag = joint < 32 ? uint2(bit, 0) : uint2(0, bit);
+        if (joint >= (height - 1) / 3 || any(entry.yzw == 0) || any((seen & flag) != 0)) return false;
+        seen |= flag;
+    }
     return true;
+}
+
+float4 TNMCUnproject(float3 a)
+{
+    float3 v = a * 0.25;
+    float s = dot(v, v);
+    return float4(2 * v, 1 - s) / (1 + s);
+}
+
+float4 TNMCProduct(float4 a, float4 b)
+{
+    return float4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+float4 TNMCAdaptiveGroup(uint group)
+{
+    uint2 layout = (uint2)_TNMCWeights.Load(int3(4 + group, 0, 0)).xy;
+    uint mask = (1u << layout.y) - 1u;
+    float4 codes;
+    [unroll]
+    for (uint i = 0; i < 4; i++)
+    {
+        uint bit = layout.x + layout.y * i;
+        uint word = bit >> 5;
+        uint shift = bit & 31u;
+        uint code = TNMCWord(word) >> shift;
+        if (shift + layout.y > 32) code |= TNMCWord(word + 1) << (32 - shift);
+        codes[i] = code & mask;
+    }
+    float exponent = TNMCByte(32 + group / 4);
+    return (codes - 0.5 * mask) * exp2((exponent - 192.0) * 0.125);
 }
 
 float TNMCFloat(uint4 b)
@@ -53,13 +123,23 @@ bool TNMCReadJoint(uint index, out uint boneId, out float4 rotation)
     boneId = (uint)x.y;
     float4 rest = float4(x.z, y.z, z0.z, x.w);
     float3 a = float3(x.x, y.x, z0.x);
-    uint groups = (width - 1) / 2;
+    uint4 header = (uint4)_TNMCWeights.Load(int3(0, 0, 0));
+    uint groups = header.w / 4;
     [loop]
     for (uint g = 0; g < groups; g++)
     {
-        float4 b = TNMC_LOAD4(8 + g);
-        if (any(b == 0)) return false;
-        float4 z = (b - 128.0) / 127.0;
+        float4 z;
+        [branch]
+        if (header.z == 2)
+        {
+            z = TNMCAdaptiveGroup(g);
+        }
+        else
+        {
+            float4 b = TNMC_LOAD4(8 + g);
+            if (any(b == 0)) return false;
+            z = (b - 128.0) / 127.0;
+        }
         [unroll]
         for (uint c = 0; c < 3; c++)
         {
@@ -67,11 +147,23 @@ bool TNMCReadJoint(uint index, out uint boneId, out float4 rotation)
             a[c] += dot(_TNMCWeights.Load(int3(1 + groups + g, row + c, 0)), z*z);
         }
     }
-    float3 v = a * 0.25;
-    float s = dot(v, v);
-    float4 delta = float4(2 * v, 1 - s) / (1 + s);
-    rotation = float4(rest.w * delta.xyz + delta.w * rest.xyz + cross(rest.xyz, delta.xyz),
-                      rest.w * delta.w - dot(rest.xyz, delta.xyz));
+    rotation = TNMCProduct(rest, TNMCUnproject(a));
+    if (header.z == 2)
+    {
+        uint start = (uint)_TNMCWeights.Load(int3(3, 0, 0)).x / 4;
+        uint count = TNMCByte(3);
+        [loop]
+        for (uint r = 0; r < count; r++)
+        {
+            float4 entry = TNMC_LOAD4(start + r);
+            uint tag = (uint)entry.x;
+            if ((tag & 63u) != index) continue;
+            float4 ranges = float4(1.0/64, 1.0/8, 0.5, 4);
+            float3 delta = (entry.yzw - 128.0) * (ranges[tag >> 6] / 127.0);
+            rotation = TNMCProduct(rotation, TNMCUnproject(delta));
+            break;
+        }
+    }
     return true;
 }
 

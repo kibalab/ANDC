@@ -17,7 +17,7 @@ public sealed class TNMCLoopback : MonoBehaviour
         }
         if (_packet == null || _packet.Length != sender.Model.PacketSize)
             _packet = new byte[sender.Model.PacketSize];
-        if (sender.TryEncode(_packet) && receiver.TryApply(_packet)) return;
+        if (sender.TryEncode(_packet, out int length) && receiver.TryApply(_packet, length)) return;
         Debug.LogError("TNMC loopback failed. Check the rig and model bone layout.", this);
         enabled = false;
     }
