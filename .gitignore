@@ -1,0 +1,17 @@
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+.vs/
+.idea/
+*.csproj
+*.sln
+*.pyc
+__pycache__/
+Validation~/Assets/Fixtures*
+Validation~/Assets/Generated*
+Validation~/ProjectSettings/*
+!Validation~/ProjectSettings/ProjectVersion.txt
+Validation~/Packages/packages-lock.json
+Validation~/Results/

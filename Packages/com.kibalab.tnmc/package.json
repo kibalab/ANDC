@@ -1,0 +1,20 @@
+{
+  "name": "com.kibalab.tnmc",
+  "version": "0.1.0-preview.1",
+  "displayName": "TNMC - Trans Neural Motion Compression",
+  "description": "Frame-independent learned compression for humanoid poses, with CPU and shader decoders.",
+  "unity": "2022.3",
+  "author": {
+    "name": "KIBA_Labs"
+  },
+  "dependencies": {
+    "com.unity.modules.animation": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Local Loopback",
+      "description": "Encode one humanoid and apply it to a second matching rig.",
+      "path": "Samples~/Loopback"
+    }
+  ]
+}
