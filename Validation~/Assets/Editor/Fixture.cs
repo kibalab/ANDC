@@ -9,14 +9,22 @@ public static class Fixture
 {
     public static GameObject Rig => AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Fixtures/Rig.fbx");
 
-    public static AnimationClip[] Clips()
+    public static AnimationClip[] Clips(string folder = "Assets/Fixtures")
     {
-        return Directory.GetFiles("Assets/Fixtures", "*.fbx")
+        return Directory.GetFiles(folder, "*.fbx")
             .Where(path => Path.GetFileName(path) != "Rig.fbx")
             .OrderBy(path => path, StringComparer.Ordinal)
             .SelectMany(path => AssetDatabase.LoadAllAssetsAtPath(path.Replace('\\', '/')).OfType<AnimationClip>())
             .Where(c => c.humanMotion && !c.name.StartsWith("__preview__"))
             .ToArray();
+    }
+
+    public static void ExportHoldout()
+    {
+        var clips = Clips("Assets/Fixtures/Holdout");
+        Directory.CreateDirectory("Results");
+        PoseExporter.Export(Rig, clips, 30, "Results/holdout.tnposes");
+        Debug.Log("TNMC exported " + clips.Length + " independent clips.");
     }
 
     public static void Export()

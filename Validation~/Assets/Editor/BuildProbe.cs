@@ -15,9 +15,11 @@ public static class BuildProbe
         var probe = new GameObject("Probe").AddComponent<PlayerProbe>();
         probe.rig = Fixture.Rig;
         probe.clip = Fixture.Clips().Last();
-        probe.model = AssetDatabase.LoadAssetAtPath<TNMCModel>("Assets/Generated/Dance64.tnmc");
+        probe.models = AssetDatabase.FindAssets("t:TNMCModel", new[] { "Assets/Generated" })
+            .Select(id => AssetDatabase.LoadAssetAtPath<TNMCModel>(AssetDatabase.GUIDToAssetPath(id)))
+            .OrderBy(m => m.name).ToArray();
         probe.shader = Shader.Find("TNMC/Decode Pose");
-        if (!probe.model || !probe.shader || !probe.rig) throw new InvalidDataException("Missing validation input");
+        if (probe.models.Length == 0 || !probe.shader || !probe.rig) throw new InvalidDataException("Missing validation input");
         const string path = "Assets/Generated/Probe.unity";
         if (!EditorSceneManager.SaveScene(scene, path)) throw new IOException("Could not save probe");
         PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);

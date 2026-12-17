@@ -9,7 +9,9 @@ Motion assets, trained weights and build outputs are local only.
    least two Humanoid motion FBXs under `Assets/Fixtures`. Ensure every
    bone is accessible. For the full sweep use at least 43 non-Hips joints.
    Use clips with visible wrist motion. The last clip in ordinal file order
-   is held out. All clips are sampled at 30 Hz.
+   is used for development evaluation. For a second evaluation set, put
+   additional clips under `Assets/Fixtures/Holdout`. These are never included
+   in the training export. All clips are sampled at 30 Hz.
 2. Run the following in PowerShell from the repository root. Use a Python
    environment with NumPy and PyTorch. Do not open the project elsewhere.
    Check each exit code before continuing. A graphics device is required.
@@ -23,10 +25,21 @@ function Invoke-Lab($method) {
     if ($LASTEXITCODE) { throw $method }
 }
 Invoke-Lab Fixture.Export
-foreach ($k in 32,64,96,128) {
-    python Packages/com.kibalab.tnmc/Tools~/train.py "$lab/Results/train.tnposes" "$lab/Assets/Generated/Dance$k.tnmc" --test "$lab/Results/test.tnposes" --latent $k
-    if ($LASTEXITCODE) { throw "training failed: $k" }
+if (Test-Path "$lab/Assets/Fixtures/Holdout") { Invoke-Lab Fixture.ExportHoldout }
+function Train($name, $options) {
+    python Packages/com.kibalab.tnmc/Tools~/train.py "$lab/Results/train.tnposes" "$lab/Assets/Generated/$name.tnmc" --test "$lab/Results/test.tnposes" @options
+    if ($LASTEXITCODE) { throw "training failed: $name" }
 }
+foreach ($k in 32,64,96,128) {
+    Train "Dance$k" @('--latent', $k)
+}
+foreach ($b in 64,80,88,96,112,128,160) {
+    Train "Adaptive$b" @('--packet-bytes', $b)
+}
+foreach ($b in 80,96) {
+    Train "NoCorrection$b" @('--packet-bytes', $b, '--corrections', 0)
+}
+Train Multi96 @('--packet-bytes', 96, '--corrections', 4)
 Invoke-Lab Verify.Run
 Invoke-Lab BuildProbe.Run
 & "$lab/Results/Player/TNMC.exe" -batchmode -force-d3d11 -logFile "$lab/Results/player.log" | Out-Null
@@ -35,27 +48,67 @@ if ($LASTEXITCODE) { throw 'player failed' }
 
 Verify.Run checks CPU packet round trips, sign equivalence, rejection of invalid
 packets, model mismatches, two Animator rigs, disabled receivers and CPU/GPU
-agreement. BuildProbe.Run builds a Windows x64 Mono executable with Dance64.
-The player samples 120 poses, applies each to the second rig, checks wrist
-motion, and compares shader readback to applied joint rotations 12 times.
-It exits automatically. These are functional tests, not real-time benchmarks.
+agreement. It compares compact vs padded packets, checks that corrections do
+not increase local errors and rejects invalid, duplicate and truncated records.
+It reads all models in Assets/Generated and uses Results/holdout.tnposes if
+present. Use a fresh output directory when changing rigs or clip sets.
+BuildProbe.Run builds a Windows x64 Mono executable with all generated models.
+The player samples 120 poses per model, applies each to the second rig, checks
+wrist motion, and compares shader readback to applied rotations 12 times.
+It exits automatically.
 
 ## Local measurements
 
-Unity 2022.3.22f1, Windows, D3D11, RTX 4090. Seven dance clips (6,770 training
-poses), one separate clip (820 evaluation poses), 51 local joints plus Hips.
-All variants used 3,000 Adam steps. Errors are degrees across all non-Hips
-joint samples as measured in Unity. The same evaluation clip was used to
-compare designs; it is not an independent benchmark of generalization.
+Unity 2022.3.22f1, Windows, Direct3D 11, RTX 4090, i9-13900K. One rig with
+51 local joints plus Hips. Seven dance clips provided 6,770 training poses.
+All variants used 3,000 Adam steps. On the separate 820-pose clip used during
+development, TNM1 at 96 B averaged 2.538 degrees, and TNM2 with one slot at
+96 B averaged 0.515 degrees and 93.07 B.
 
-| K | Full packet | Mean | P95 | Worst |
-| ---: | ---: | ---: | ---: | ---: |
-| 32 | 64 B | 5.783 | 15.333 | 41.929 |
-| 64 | 96 B | 2.534 | 6.443 | 19.190 |
-| 96 | 128 B | 1.766 | 5.321 | 18.715 |
-| 128 | 160 B | 1.662 | 4.883 | 18.181 |
+The table uses **seven additional clips, 5,920 poses**. Angles are local
+quaternion errors in degrees across all non-Hips joints. Reach measures the
+distance between original and decoded hand and foot positions on the same
+rig in millimeters, holding Hips fixed (one Unity unit = one meter). Sizes
+include the 32-byte header and exclude transport overhead. Slots are reserved
+at training time. The sender used the 1.5 degree threshold.
 
-For 20 sampled frames per model the largest sign-invariant Euclidean
-distance between CPU and GPU output quaternions was below 5e-7.
+| Model | Limit (B) | Slots | Mean B | Mean deg | P95 deg | Max deg | Mean reach mm | Max reach mm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| TNM1 | 96 | 0 | 96.00 | 4.731 | 14.274 | 42.165 | 74.35 | 448.53 |
+| TNM1 | 160 | 0 | 160.00 | 3.507 | 11.802 | 34.587 | 49.28 | 306.80 |
+| TNM2 | 64 | 1 | 64.00 | 3.823 | 9.729 | 40.426 | 75.95 | 551.45 |
+| TNM2 | 80 | 0 | 80.00 | 1.881 | 5.114 | 19.618 | 36.25 | 486.02 |
+| TNM2 | 80 | 1 | 80.00 | 2.179 | 5.935 | 16.009 | 53.82 | 394.43 |
+| TNM2 | 88 | 1 | 87.98 | 1.573 | 4.446 | 16.800 | 28.32 | 315.48 |
+| TNM2 | 96 | 0 | 96.00 | 0.731 | 2.010 | 7.964 | 14.34 | 158.76 |
+| TNM2 | 96 | 1 | 95.05 | 0.912 | 2.553 | 8.118 | 15.98 | 128.97 |
+| TNM2 | 96 | 4 | 95.97 | 1.526 | 4.148 | 12.203 | 25.67 | 210.76 |
+| TNM2 | 112 | 1 | 109.05 | 0.381 | 1.075 | 4.907 | 7.11 | 62.96 |
+| TNM2 | 128 | 1 | 124.09 | 0.142 | 0.398 | 1.586 | 2.81 | 28.64 |
+| TNM2 | 160 | 1 | 156.00 | 0.035 | 0.084 | 0.275 | 0.44 | 4.89 |
+
+At 96 B, one slot improved the same model's worst angle from 10.473 to
+8.118 degrees, with 4,511 corrections across 5,920 packets. But training
+without any slots spent four more bytes on base data and produced a lower
+mean and maximum angle. Its worst hand/foot deviation was higher. Training
+with four slots cost too many base bits on these clips.
+
+For 165 sampled poses per model across both sets, the largest sign-invariant
+Euclidean distance between CPU and GPU output quaternions was below 5e-7.
 This checks implementation agreement, not fidelity to the input.
-Different rigs, motions, training seeds and hardware can give different results.
+
+### Windows player CPU probe
+
+Mean microseconds per sample on the development clip, 20 warm-up and 100
+timed iterations per model. Includes Transform reads and writes, excludes
+clip evaluation, GPU work and transport. Measured managed allocations on the
+calling thread were zero in the timed regions. This is a local microbenchmark,
+not an end-to-end frame time or a cross-platform performance guarantee.
+
+| Model | Limit | Slots | Capture + encode | Decode + apply |
+| --- | ---: | ---: | ---: | ---: |
+| TNM1 | 96 B | 0 | 21.05 | 31.11 |
+| TNM2 | 80 B | 1 | 68.04 | 39.93 |
+| TNM2 | 96 B | 0 | 29.21 | 41.84 |
+| TNM2 | 96 B | 1 | 69.41 | 41.45 |
+| TNM2 | 128 B | 1 | 69.36 | 41.59 |

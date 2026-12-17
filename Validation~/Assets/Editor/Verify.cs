@@ -27,14 +27,24 @@ public static class Verify
             .Select(id => AssetDatabase.LoadAssetAtPath<TNMCModel>(AssetDatabase.GUIDToAssetPath(id)))
             .OrderBy(m => m.PacketSize).ToArray();
         Check(models.Length > 0, "no trained models");
-        foreach (var model in models) RunModel(model, material);
+        foreach (var model in models)
+        {
+            RunModel(model, material, "test");
+            if (File.Exists("Results/holdout.tnposes")) RunModel(model, material, "holdout");
+        }
         Object.DestroyImmediate(material);
         Debug.Log("TNMC PASS: " + SystemInfo.graphicsDeviceType + " " + SystemInfo.graphicsDeviceName);
     }
 
-    private static void RunModel(TNMCModel model, Material mat)
+    private static float Angle(Quaternion a, Quaternion b)
     {
-        using var reader = new BinaryReader(File.OpenRead("Results/test.tnposes"));
+        Quaternion d = Quaternion.Inverse(a) * b;
+        return 2f * Mathf.Rad2Deg * Mathf.Atan2(new Vector3(d.x, d.y, d.z).magnitude, Mathf.Abs(d.w));
+    }
+
+    private static void RunModel(TNMCModel model, Material mat, string dataset)
+    {
+        using var reader = new BinaryReader(File.OpenRead($"Results/{dataset}.tnposes"));
         Check(reader.ReadUInt32() == 0x31504E54 && reader.ReadInt32() == model.JointCount, "fixture layout");
         int n = model.JointCount;
         for (int i = 0; i < n; i++) Check(reader.ReadByte() == (int)model.Joint(i), "joint id");
@@ -47,6 +57,17 @@ public static class Verify
         var rt = RenderTexture.GetTemporary(n + 2, 1, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
         mat.SetTexture("_TNMCWeights", model.DecoderTexture);
         var errors = new List<float>();
+        var rig = Object.Instantiate(Fixture.Rig).GetComponent<Animator>();
+        rig.Rebind();
+        var joints = Enumerable.Range(0, n).Select(i => rig.GetBoneTransform(model.Joint(i))).ToArray();
+        var ends = new[] { HumanBodyBones.LeftHand, HumanBodyBones.RightHand, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot }
+            .Select(rig.GetBoneTransform).ToArray();
+        var points = new Vector3[ends.Length];
+        var distances = new List<float>();
+        var baseRotations = new Quaternion[n];
+        var uncorrected = new byte[model.BasePacketSize];
+        int totalBytes = 0, corrections = 0;
+        float uncorrectedMax = 0;
         int count = 0, gpu = 0;
         float worst = 0;
         while (reader.BaseStream.Position < reader.BaseStream.Length)
@@ -57,10 +78,30 @@ public static class Verify
             }
             var pos = new Vector3(-2.125f, 1.375f, count * 0.125f);
             var rot = Quaternion.Euler(-89f, 180f + count, 23f);
-            Check(encode.TryEncode(pos, rot, pose, packet), "encode");
-            Check(decode.TryDecode(packet, decoded, out var p, out var q), "decode");
+            Check(encode.TryEncode(pos, rot, pose, packet, out int length), "encode");
+            Check(decode.TryDecode(packet, length, decoded, out var p, out var q), "decode");
+            totalBytes += length;
+            Array.Copy(packet, uncorrected, uncorrected.Length);
+            if (model.FormatVersion == 2)
+            {
+                Check(length == model.BasePacketSize + packet[3] * 4, "adaptive length");
+                corrections += packet[3];
+                uncorrected[3] = 0;
+            }
+            Check(decode.TryDecode(uncorrected, baseRotations, out _, out _), "uncorrected decode");
             Check(p.Equals(pos) && Quaternion.Angle(q, rot) < 0.1f, "hips");
-            for (int i = 0; i < n; i++) errors.Add(Quaternion.Angle(pose[i], decoded[i]));
+            for (int i = 0; i < n; i++) joints[i].localRotation = pose[i];
+            for (int i = 0; i < ends.Length; i++) points[i] = ends[i].position;
+            for (int i = 0; i < n; i++) joints[i].localRotation = decoded[i];
+            for (int i = 0; i < ends.Length; i++) distances.Add(1000 * Vector3.Distance(ends[i].position, points[i]));
+            for (int i = 0; i < n; i++)
+            {
+                float error = Angle(pose[i], decoded[i]);
+                float original = Angle(pose[i], baseRotations[i]);
+                Check(error <= original + 0.001f, "correction increased error");
+                uncorrectedMax = Mathf.Max(uncorrectedMax, original);
+                errors.Add(error);
+            }
             if (count % 41 == 0)
             {
                 var results = ReadGpu(tex, packet, rt, mat);
@@ -90,7 +131,7 @@ public static class Verify
         Check(!decode.TryDecode(invalid, decoded, out _, out _), "different model");
         Check(ReadGpu(tex, invalid, rt, mat).All(v => v == Vector4.zero), "GPU model mismatch");
         invalid = (byte[])packet.Clone();
-        invalid[packet.Length - 1] = 0;
+        invalid[TNMCCodec.PrefixSize] = 0;
         Check(!decode.TryDecode(invalid, decoded, out _, out _), "invalid latent");
         invalid = (byte[])packet.Clone();
         Array.Copy(BitConverter.GetBytes(float.NaN), 0, invalid, 12, 4);
@@ -98,11 +139,62 @@ public static class Verify
         Check(snapshot.SequenceEqual(decoded), "partial decode");
         Check(!encode.TryEncode(Vector3.zero, default, pose, packet), "invalid rotation");
         Check(decode.TryDecode(packet, decoded, out _, out _) && snapshot.SequenceEqual(decoded), "independent pose");
+        if (model.MaxCorrections > 0 && dataset == "test")
+            CheckCorrections(model, pose, tex, rt, mat);
         RunRig(model, pose, packet);
+        Object.DestroyImmediate(rig.gameObject);
         RenderTexture.ReleaseTemporary(rt);
         Object.DestroyImmediate(tex);
         errors.Sort();
-        Debug.Log($"TNMC model={model.name} joints={n} packet={packet.Length} frames={count} mean={errors.Average():F3} p95={errors[(int)(errors.Count*0.95f)]:F3} max={errors.Last():F3} gpu={gpu} delta={worst:E3}");
+        distances.Sort();
+        Debug.Log($"TNMC reach={model.name} data={dataset} mm={distances.Average():F2} p95={distances[(int)(distances.Count*0.95f)]:F2} max={distances.Last():F2}");
+        Debug.Log($"TNMC model={model.name} data={dataset} joints={n} packet={packet.Length} frames={count} avgBytes={(double)totalBytes/count:F2} corrections={corrections} mean={errors.Average():F3} p95={errors[(int)(errors.Count*0.95f)]:F3} max={errors.Last():F3} baseMax={uncorrectedMax:F3} gpu={gpu} delta={worst:E3}");
+    }
+
+    private static void CheckCorrections(TNMCModel model, Quaternion[] pose, Texture2D tex, RenderTexture rt, Material mat)
+    {
+        var codec = new TNMCCodec(model) { CorrectionThresholdDegrees = 0 };
+        var packet = new byte[model.PacketSize];
+        var output = new Quaternion[pose.Length];
+        int start = model.BasePacketSize;
+        void Reject(byte[] invalid, string label)
+        {
+            var snapshot = (Quaternion[])output.Clone();
+            Check(!codec.TryDecode(invalid, output, out _, out _) && snapshot.SequenceEqual(output), label);
+            Check(ReadGpu(tex, invalid, rt, mat).All(v => v == Vector4.zero), "GPU " + label);
+        }
+        Check(codec.TryEncode(Vector3.zero, Quaternion.identity, pose, packet, out int size)
+            && size == model.PacketSize, "full correction list");
+        Check(codec.TryDecode(packet, output, out _, out _), "full packet");
+        Check(!codec.TryDecode(packet, size - 4, output, out _, out _), "truncated correction");
+        var bad = (byte[])packet.Clone();
+        bad[3]++;
+        Reject(bad, "too many corrections");
+        bad = (byte[])packet.Clone();
+        bad[start] = 63;
+        Reject(bad, "invalid joint");
+        bad = (byte[])packet.Clone();
+        bad[start + 2] = 0;
+        Reject(bad, "invalid coefficient");
+        if (model.MaxCorrections > 1)
+        {
+            bad = (byte[])packet.Clone();
+            bad[start + 4] = bad[start];
+            Reject(bad, "duplicate correction");
+        }
+        codec.CorrectionThresholdDegrees = 180;
+        Check(codec.TryEncode(Vector3.zero, Quaternion.identity, pose, packet, out size)
+            && size == start && packet[3] == 0, "no corrections");
+        var compact = packet.Take(size).ToArray();
+        Check(codec.TryDecode(packet, output, out _, out _), "padded CPU packet");
+        var expected = (Quaternion[])output.Clone();
+        Check(codec.TryDecode(compact, output, out _, out _) && expected.SequenceEqual(output), "compact CPU packet");
+        var small = new Texture2D(size / 4, 1, TextureFormat.RGBA32, false, true);
+        var full = ReadGpu(tex, packet, rt, mat);
+        Check(full[0].w == 1 && full.SequenceEqual(ReadGpu(small, compact, rt, mat)), "compact GPU packet");
+        Object.DestroyImmediate(small);
+        packet[start] = 1;
+        Reject(packet, "nonzero tail");
     }
 
     private static Vector4[] ReadGpu(Texture2D input, byte[] packet, RenderTexture rt, Material mat)

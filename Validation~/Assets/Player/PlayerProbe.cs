@@ -9,14 +9,14 @@ public sealed class PlayerProbe : MonoBehaviour
 {
     public GameObject rig;
     public AnimationClip clip;
-    public TNMCModel model;
+    public TNMCModel[] models;
     public Shader shader;
 
     private void Start()
     {
         try
         {
-            Exercise();
+            foreach (var model in models) Exercise(model);
             Application.Quit(0);
         }
         catch (Exception e)
@@ -26,7 +26,7 @@ public sealed class PlayerProbe : MonoBehaviour
         }
     }
 
-    private void Exercise()
+    private void Exercise(TNMCModel model)
     {
         var sender = Instantiate(rig).AddComponent<TNMCHumanoid>();
         var receiver = Instantiate(rig).AddComponent<TNMCHumanoid>();
@@ -53,11 +53,26 @@ public sealed class PlayerProbe : MonoBehaviour
         var wrist = target.GetBoneTransform(HumanBodyBones.LeftHand);
         Quaternion start = Quaternion.identity;
         float travel = 0;
+        long encodeTicks = 0, decodeTicks = 0, allocated = 0;
+        int bytesSent = 0;
+        const int warmup = 20;
         for (int frame = 0; frame < 120; frame++)
         {
             motion.SetTime(frame * clip.length / 120.0);
             graph.Evaluate(0f);
-            if (!sender.TryEncode(bytes) || !receiver.TryApply(bytes)) throw new Exception("Pose loopback failed");
+            long initial = GC.GetAllocatedBytesForCurrentThread();
+            long before = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (!sender.TryEncode(bytes, out int length)) throw new Exception("Encode failed");
+            long mid = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (!receiver.TryApply(bytes, length)) throw new Exception("Apply failed");
+            long after = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (frame >= warmup)
+            {
+                encodeTicks += mid - before;
+                decodeTicks += after - mid;
+                allocated += GC.GetAllocatedBytesForCurrentThread() - initial;
+            }
+            bytesSent += length;
             if (frame == 0) start = wrist.rotation;
             travel = Mathf.Max(travel, Quaternion.Angle(start, wrist.rotation));
             if (frame % 10 != 0) continue;
@@ -81,6 +96,11 @@ public sealed class PlayerProbe : MonoBehaviour
         if (travel < 1f) throw new Exception("Wrist did not move");
         graph.Destroy();
         RenderTexture.ReleaseTemporary(rt);
-        Debug.Log($"TNMC PLAYER PASS: {SystemInfo.graphicsDeviceType} frames=120 gpu=12 bytes={bytes.Length} wrist={travel:F2}");
+        Destroy(tex);
+        Destroy(material);
+        Destroy(sender.gameObject);
+        Destroy(receiver.gameObject);
+        double us = 1e6 / ((120 - warmup) * (double)System.Diagnostics.Stopwatch.Frequency);
+        Debug.Log($"TNMC PLAYER PASS: {model.name} {SystemInfo.graphicsDeviceType} frames=120 gpu=12 avgBytes={bytesSent / 120f:F2} wrist={travel:F2} encodeUs={encodeTicks * us:F2} applyUs={decodeTicks * us:F2} gc={allocated}");
     }
 }
