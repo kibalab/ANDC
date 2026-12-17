@@ -1,0 +1,31 @@
+using System;
+using System.IO;
+using System.Linq;
+using K13A.TNMC.Editor;
+using UnityEditor;
+using UnityEngine;
+
+public static class Fixture
+{
+    public static GameObject Rig => AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Fixtures/Rig.fbx");
+
+    public static AnimationClip[] Clips()
+    {
+        return Directory.GetFiles("Assets/Fixtures", "*.fbx")
+            .Where(path => Path.GetFileName(path) != "Rig.fbx")
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .SelectMany(path => AssetDatabase.LoadAllAssetsAtPath(path.Replace('\\', '/')).OfType<AnimationClip>())
+            .Where(c => c.humanMotion && !c.name.StartsWith("__preview__"))
+            .ToArray();
+    }
+
+    public static void Export()
+    {
+        var clips = Clips();
+        if (clips.Length < 2) throw new InvalidOperationException("Supply a rig and at least two motion clips.");
+        Directory.CreateDirectory("Results");
+        PoseExporter.Export(Rig, clips.Take(clips.Length - 1).ToArray(), 30, "Results/train.tnposes");
+        PoseExporter.Export(Rig, new[] { clips.Last() }, 30, "Results/test.tnposes");
+        Debug.Log("TNMC exported " + (clips.Length - 1) + " training clips and one held-out clip.");
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "TNMC.Validation",
+  "references": [
+    "K13A.TNMC",
+    "K13A.TNMC.Editor",
+    "TNMC.PlayerProbe"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ]
+}
