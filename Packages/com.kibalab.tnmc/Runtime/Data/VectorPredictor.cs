@@ -8,14 +8,16 @@ namespace K13A.TNMC
         private readonly TNMCVectorModel _model;
         private readonly float[] _features;
         private readonly float[] _latent;
-        private readonly float _tolerance;
+        private readonly Layout _layout;
+        private readonly int _record;
 
-        internal VectorPredictor(TNMCField field)
+        internal VectorPredictor(in Layout layout)
         {
-            _model = field.model;
+            _layout = layout;
+            _model = layout.Field.model;
             _features = new float[_model.Features];
             _latent = new float[2 * _model.LatentSize];
-            _tolerance = field.tolerance;
+            _record = 2 + (_model.Rotations ? (layout.ScalarBits(24) + 7) / 8 : 4);
         }
 
         private static Quaternion Read(byte[] data, int p) => new Quaternion(
@@ -78,13 +80,18 @@ namespace K13A.TNMC
                 {
                     Quaternion delta = Quaternion.Inverse(Read(data, offset)) * Rotation(i);
                     float sin = Mathf.Sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
-                    if (2 * Mathf.Rad2Deg * Mathf.Atan2(sin, Mathf.Abs(delta.w)) <= _tolerance) continue;
+                    if (2 * Mathf.Rad2Deg * Mathf.Atan2(sin, Mathf.Abs(delta.w)) <= _layout.Field.tolerance) continue;
                 }
-                else if (Math.Abs((double)_features[i] - Wire.Float(data, offset)) <= _tolerance) continue;
-                if (bytes + 2 + stride > limit) return 0;
+                else if (Math.Abs((double)_features[i] - Wire.Float(data, offset)) <= _layout.Field.tolerance) continue;
+                if (bytes + _record > limit) return 0;
                 Wire.Put16(packet, p + bytes, i);
-                Buffer.BlockCopy(data, offset, packet, p + bytes + 2, stride);
-                bytes += 2 + stride;
+                if (rotations && _layout.Bits != 32)
+                {
+                    int bit = (p + bytes + 2) * 8;
+                    if (!Quantization.Encode(_layout, _layout.Bits, data, offset, 16, packet, ref bit)) return 0;
+                }
+                else Buffer.BlockCopy(data, offset, packet, p + bytes + 2, stride);
+                bytes += _record;
             }
             return bytes;
         }
@@ -94,7 +101,7 @@ namespace K13A.TNMC
             int stride = _model.Rotations ? 16 : 4;
             int count = _model.InputBytes / stride;
             int tail = end - p - _model.LatentBytes;
-            if (tail < 0 || tail % (2 + stride) != 0 ||
+            if (tail < 0 || tail % _record != 0 || tail / _record > count ||
                 !AdaptiveLatent.TryDecode(packet, p, _model.Widths, _latent) || !Reconstruct()) return false;
             if (!_model.Rotations) Buffer.BlockCopy(_features, 0, data, start, _model.InputBytes);
             else
@@ -111,11 +118,17 @@ namespace K13A.TNMC
                 }
             }
             int last = -1;
-            for (p += _model.LatentBytes; p < end; p += 2 + stride)
+            for (p += _model.LatentBytes; p < end; p += _record)
             {
                 int index = Wire.U16(packet, p);
                 if (index <= last || index >= count) return false;
-                Buffer.BlockCopy(packet, p + 2, data, start + index * stride, stride);
+                if (_model.Rotations && _layout.Bits != 32)
+                {
+                    int bit = (p + 2) * 8;
+                    if (!Quantization.Decode(_layout, _layout.Bits, packet, ref bit, data, start + index * stride, 16))
+                        return false;
+                }
+                else Buffer.BlockCopy(packet, p + 2, data, start + index * stride, stride);
                 last = index;
             }
             return true;

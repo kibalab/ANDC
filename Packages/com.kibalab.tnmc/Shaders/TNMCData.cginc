@@ -134,11 +134,33 @@ bool TNMCTryField(TNMCView v, uint field, out TNMCFieldView f)
         uint4 model = (uint4)_TNMCSchema.Load(int3(0,f.network,0));
         if (model.w != bytes || length < model.y) return false;
         f.tail = f.bit + 8 * model.y;
-        uint record = model.z == 0 ? 6 : 18;
+        uint record = model.z == 0 ? 6 : 2 + (f.size + 7) / 8;
         f.corrections = (length - model.y) / record;
-        return f.corrections * record == length - model.y;
+        return f.corrections * record == length - model.y &&
+               f.corrections <= (model.z == 0 ? bytes / 4 : f.count);
     }
     return false;
+}
+
+bool TNMCReadRotation(TNMCFieldView f, uint bit, out uint4 result)
+{
+    result = 0;
+    uint largest = TNMCBits(f.origin, bit, 2);
+    float4 q = 0;
+    float stepSize = 1.41421356237 / ((1u << f.width) - 1u);
+    [unroll] for (uint k = 0; k < 4; k++)
+    {
+        if (k != largest)
+        {
+            uint offset = k < largest ? k : k - 1;
+            q[k] = TNMCBits(f.origin, bit + 2 + offset * f.width, f.width) * stepSize - 0.70710678118;
+        }
+    }
+    float sum = dot(q, q);
+    if (sum > 1.000001) return false;
+    q += float4(largest == 0, largest == 1, largest == 2, largest == 3) * sqrt(saturate(1 - sum));
+    result = asuint(q);
+    return true;
 }
 
 bool TNMCNeural(TNMCFieldView f, uint element, out uint4 result)
@@ -185,7 +207,7 @@ bool TNMCNeural(TNMCFieldView f, uint element, out uint4 result)
     [loop] for (uint axis = 0; axis < (rot ? 1 : axes); axis++)
     {
         uint index = rot ? element : baseIndex + axis;
-        uint record = rot ? 144 : 48;
+        uint record = rot ? 16 + 8 * ((f.size + 7) / 8) : 48;
         uint low = 0, high = f.corrections;
         [loop] while (low < high)
         {
@@ -197,6 +219,7 @@ bool TNMCNeural(TNMCFieldView f, uint element, out uint4 result)
         if (low >= f.corrections || TNMCBits(f.origin, at, 16) != index) continue;
         if (rot)
         {
+            if (f.width != 32) return TNMCReadRotation(f, at + 16, result);
             [unroll] for (uint j = 0; j < 4; j++)
                 result[j] = TNMCBits(f.origin, at + 16 + 32 * j, 32);
         }
@@ -228,25 +251,7 @@ bool TNMCTryReadBits(TNMCFieldView f, uint element, out uint4 result)
         }
         if (f.width != 32)
         {
-            if (f.scalar == 6)
-            {
-                uint largest = TNMCBits(f.origin, bit, 2);
-                float4 q = 0;
-                float stepSize = 1.41421356237 / ((1u << f.width) - 1u);
-                [unroll] for (uint k = 0; k < 4; k++)
-                {
-                    if (k != largest)
-                    {
-                        uint offset = k < largest ? k : k - 1;
-                        q[k] = TNMCBits(f.origin, bit + 2 + offset * f.width, f.width) * stepSize - 0.70710678118;
-                    }
-                }
-                float sum = dot(q, q);
-                if (sum > 1.000001) return false;
-                q += float4(largest == 0, largest == 1, largest == 2, largest == 3) * sqrt(saturate(1 - sum));
-                result = asuint(q);
-                return true;
-            }
+            if (f.scalar == 6) return TNMCReadRotation(f, bit, result);
             [unroll] for (uint axis = 0; axis < 3; axis++)
                 if (axis * 4 < f.stride)
                     result[axis] = asuint(f.lower + TNMCBits(f.origin, bit + axis * f.width, f.width) * f.stepSize);

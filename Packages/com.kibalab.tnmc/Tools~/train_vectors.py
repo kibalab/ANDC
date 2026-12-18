@@ -91,7 +91,11 @@ def main():
         args.output.write_bytes(blob)
         pred = model(test)
         errors = angles(relative(test), relative(pred)) if args.rotations else (test - pred).abs()
-        sizes = model.base_bytes - 32 + (errors > args.tolerance).sum(1).float() * (18 if args.rotations else 6)
+        width = 2
+        while width <= 24 and (1 << width) - 1 < 300 / args.tolerance:
+            width += 1
+        record = 2 + (2 + 3 * width + 7) // 8 if width <= 24 else 18
+        sizes = model.base_bytes - 32 + (errors > args.tolerance).sum(1).float() * (record if args.rotations else 6)
         print(f"TNV3 inputs={train.shape[1]} latent={k} bytes={model.base_bytes - 32} frames={len(test)}")
         print(f"before corrections mean={errors.mean():.6g} p95={errors.quantile(0.95):.6g} max={errors.max():.6g}")
         print(f"estimated body with corrections mean={sizes.mean():.2f} max={sizes.max():.0f} before fallback")

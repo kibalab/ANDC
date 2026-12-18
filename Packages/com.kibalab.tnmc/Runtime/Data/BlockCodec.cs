@@ -18,7 +18,7 @@ namespace K13A.TNMC
             if (_target == DecoderTarget.Cpu) _lz = new LzBlock();
             _predictors = new VectorPredictor[schema.Columns];
             foreach (var layout in schema.Fields)
-                if (layout.Field.model) _predictors[layout.Column] = new VectorPredictor(layout.Field);
+                if (layout.Field.model) _predictors[layout.Column] = new VectorPredictor(layout);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
