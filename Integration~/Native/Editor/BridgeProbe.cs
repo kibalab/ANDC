@@ -114,6 +114,7 @@ public static class BridgeProbe
                 throw new TimeoutException("Timeout: " + _step + " " + _decoder.lastError);
             if (_step == 0)
             {
+                PortableProbe.Check();
                 Prepare();
                 _step++;
                 return;

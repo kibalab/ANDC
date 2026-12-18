@@ -12,6 +12,21 @@ namespace K13A.TSMP.TNMC
     {
         public bool transmit = true;
         public bool receive = true;
+        [HideInInspector] public string portableProfileGuid;
+        [HideInInspector] public int[] portableLayout;
+        [System.NonSerialized] public byte[] readData;
+        [System.NonSerialized] public int[] readLengths;
+        [System.NonSerialized] public int invalidPackets;
+        [System.NonSerialized] public byte[] writeData;
+        [System.NonSerialized] public int[] writeLengths;
+        [System.NonSerialized] public int precisionCap = 24;
+        [System.NonSerialized] public bool publishSucceeded;
+        private byte[] _packet;
+        private byte[][] _cache;
+        private int _slot;
+        private byte[] _nextData;
+        private int[] _nextLengths;
+        private uint[] _crc;
 
         [HideInInspector, TransSync("tnmc.data", Direction = NetworkSyncDirection.SendOnly, EnabledBy = nameof(transmit))]
         public byte[] outgoing;
@@ -23,8 +38,13 @@ namespace K13A.TSMP.TNMC
 
         public override void OnTSMPVariableChanged(uint variableHash)
         {
-            if (!receive || !IsTSMPActive() || receiveInterpolation == ReceiveInterpolationMode.None ||
-                incoming == null || incoming.Length < 20) return;
+            if (!receive || !IsTSMPActive() || receiveInterpolation == ReceiveInterpolationMode.None) return;
+            if (incoming == null || incoming.Length < 20 ||
+                (portableLayout != null && portableLayout.Length > 0 && !DecodePortable()))
+            {
+                invalidPackets++;
+                return;
+            }
             base.OnTSMPVariableChanged(variableHash);
             receivedPackets++;
             OnTNMCPacket();
@@ -32,37 +52,99 @@ namespace K13A.TSMP.TNMC
 
         public virtual void OnTNMCPacket() { }
 
+        public void BeginPortable()
+        {
+            publishSucceeded = false;
+            if (portableLayout == null || portableLayout.Length < PortableLayout.First) return;
+            int count = portableLayout[PortableLayout.Count];
+            int capacity = portableLayout[PortableLayout.RawSize];
+            if (writeData == null || writeData.Length != capacity) writeData = new byte[capacity];
+            if (writeLengths == null || writeLengths.Length != count) writeLengths = new int[count];
+            for (int i = 0; i < count; i++) writeLengths[i] = -1;
+        }
+
+        public void PublishPortable()
+        {
+            publishSucceeded = false;
+            if (!transmit || !IsTSMPActive() || portableLayout == null || portableLayout.Length < PortableLayout.First)
+                return;
+            int size = portableLayout[PortableLayout.MaxSize];
+            if (_packet == null || _packet.Length != size) _packet = new byte[size];
+            _crc = Crc32Runtime.EnsureTable(_crc);
+            int bytes = PortableWriter.Encode(portableLayout, writeData, writeLengths, _packet, precisionCap, _crc);
+            if (bytes == 0) return;
+            Publish(bytes);
+            publishSucceeded = true;
+        }
+
+        private void Publish(int size)
+        {
+            if (outgoing == null || outgoing.Length != size)
+            {
+                if (_cache == null) _cache = new byte[8][];
+                byte[] cached = null;
+                for (int i = 0; i < _cache.Length; i++)
+                {
+                    byte[] item = _cache[i];
+                    if (item == null || item.Length != size) continue;
+                    cached = item;
+                    break;
+                }
+                if (cached == null)
+                {
+                    cached = new byte[size];
+                    _cache[_slot] = cached;
+                    _slot = (_slot + 1) % _cache.Length;
+                }
+                outgoing = cached;
+            }
+            System.Buffer.BlockCopy(_packet, 0, outgoing, 0, size);
+        }
+
+        public int FieldOffset(int field)
+        {
+            if (portableLayout == null || portableLayout.Length <= PortableLayout.First ||
+                field < 0 || field >= portableLayout[PortableLayout.Count]) return -1;
+            return portableLayout[PortableLayout.First + field * PortableLayout.Step + PortableLayout.Offset];
+        }
+
+        private bool DecodePortable()
+        {
+            int count = portableLayout[PortableLayout.Count];
+            int size = portableLayout[PortableLayout.RawSize];
+            if (_nextData == null || _nextData.Length != size || _nextLengths == null || _nextLengths.Length != count)
+            {
+                _nextData = new byte[size];
+                _nextLengths = new int[count];
+            }
+            _crc = Crc32Runtime.EnsureTable(_crc);
+            if (!PortableReader.Decode(portableLayout, incoming, _crc, _nextData, _nextLengths)) return false;
+            byte[] previousData = readData;
+            int[] previousLengths = readLengths;
+            readData = _nextData;
+            readLengths = _nextLengths;
+            _nextData = previousData;
+            _nextLengths = previousLengths;
+            return true;
+        }
+
         public override void ResetReceiveState()
         {
             incoming = null;
             receivedPackets = 0;
+            invalidPackets = 0;
+            readData = null;
+            readLengths = null;
         }
 
 #if !COMPILER_UDONSHARP
-        [System.NonSerialized] private byte[] _scratch;
-        [System.NonSerialized] private readonly byte[][] _packets = new byte[8][];
-        [System.NonSerialized] private int _next;
-
         public bool TryPublish(TNMCStream stream, TNMCFrame frame, int budget = 65535)
         {
             if (!transmit || !IsTSMPActive() || stream == null || frame == null || budget < 20) return false;
             int max = frame.Schema.MaxPacketSize;
-            if (_scratch == null || _scratch.Length < max) _scratch = new byte[max];
-            if (!stream.TryEncode(frame, _scratch, 0, System.Math.Min(max, budget), out int size)) return false;
-            if (outgoing == null || outgoing.Length != size)
-            {
-                byte[] cached = null;
-                foreach (var buffer in _packets)
-                    if (buffer != null && buffer.Length == size) { cached = buffer; break; }
-                if (cached == null)
-                {
-                    cached = new byte[size];
-                    _packets[_next] = cached;
-                    _next = (_next + 1) % _packets.Length;
-                }
-                outgoing = cached;
-            }
-            System.Buffer.BlockCopy(_scratch, 0, outgoing, 0, size);
+            if (_packet == null || _packet.Length < max) _packet = new byte[max];
+            if (!stream.TryEncode(frame, _packet, 0, System.Math.Min(max, budget), out int size)) return false;
+            Publish(size);
             return true;
         }
 

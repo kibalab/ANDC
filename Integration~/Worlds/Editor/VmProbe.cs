@@ -1,4 +1,9 @@
 using System;
+using System.Linq;
+using K13A.TNMC;
+using K13A.TSMP.TNMC;
+using K13A.TSMP.TNMC.Editor;
+using UdonSharpEditor;
 using System.Reflection;
 using UdonSharp;
 using UdonSharp.Compiler;
@@ -19,6 +24,31 @@ public static class VmProbe
     {
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
         Compile();
+        bool proxyError = false;
+        Application.LogCallback log = (msg, stack, type) =>
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) proxyError = true;
+        };
+        Application.logMessageReceived += log;
+        var proxy = new GameObject("Profile Bake").AddUdonSharpComponent<TSMPNetworkTNMC>();
+        const string testPath = "Assets/TestProfile.asset";
+        var profile = AssetDatabase.LoadAssetAtPath<TNMCProfile>(testPath);
+        if (!profile)
+        {
+            profile = ScriptableObject.CreateInstance<TNMCProfile>();
+            AssetDatabase.CreateAsset(profile, testPath);
+        }
+        string guid = AssetDatabase.AssetPathToGUID(testPath);
+        proxy.portableProfileGuid = guid;
+        PortablePreparation.BakeAll();
+        proxy.portableLayout = null;
+        UdonSharpEditorUtility.CopyUdonToProxy(proxy);
+        Application.logMessageReceived -= log;
+        if (proxyError || proxy.portableProfileGuid != guid || proxy.portableLayout == null ||
+            !PortableLayout.Bake(profile.CreateSchema()).SequenceEqual(proxy.portableLayout))
+            throw new Exception("Udon proxy data did not survive serialization");
+        UnityEngine.Object.DestroyImmediate(proxy.gameObject);
+        Debug.Log("TNMC VM proxy PASS");
         SessionState.SetBool(Key, true);
         Attach();
         EditorApplication.isPlaying = true;
@@ -87,13 +117,126 @@ public static class VmProbe
             vm.SetProgramCounter(program.EntryPoints.GetAddressFromSymbol(key));
             if (vm.Interpret() != 0) throw new Exception("VM execution failed: " + key);
         }
-        Set("incoming", new byte[20]);
+        var schema = new TNMCSchema(DecoderTarget.Portable,
+            new TNMCField("enable", FieldType.Bool), new TNMCField("index", FieldType.Int32),
+            new TNMCField("rot", FieldType.Quaternion) { policy = CompressionPolicy.ErrorBounded, tolerance = 0.2f },
+            new TNMCField("cue", FieldType.UTF8String, 128), new TNMCField("lamp", FieldType.Float32Array, 32)
+                { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f },
+            new TNMCField("range", FieldType.Int32Array, 32), new TNMCField("identical", FieldType.RawBytes, 32),
+            new TNMCField("palette", FieldType.RawBytes, 32), new TNMCField("optional", FieldType.Vector3));
+        var frame = new TNMCFrame(schema);
+        var stream = new TNMCStream(schema);
+        frame.TrySet(0, true);
+        frame.TrySet(1, -123456);
+        frame.TrySet(2, Quaternion.Euler(120, -36, 48));
+        frame.TrySetString(3, "a\uD83D\uDC41\uFE0F\uAC00");
+        frame.TrySetArray(4, Enumerable.Range(0, 32).Select(i => i / 31f).ToArray());
+        frame.TrySetArray(5, Enumerable.Range(-19, 32).ToArray());
+        frame.TrySetArray(6, Enumerable.Repeat((byte)229, 32).ToArray());
+        frame.TrySetArray(7, Enumerable.Range(0, 32).Select(i => (byte)(i % 3)).ToArray());
+        byte[] packet = new byte[schema.MaxPacketSize];
+        if (!stream.TryEncode(frame, packet, out int written)) throw new Exception("Setup encode failed");
+        Array.Resize(ref packet, written);
+        var expected = new TNMCFrame(schema);
+        if (!stream.TryDecode(packet, written, expected)) throw new Exception("Setup decode failed");
+        Set("portableLayout", PortableLayout.Bake(schema));
+        Set("incoming", packet);
         Set("receive", true);
         Call("OnTSMPVariableReceived");
         if (Get<int>("receivedPackets") != 1) throw new Exception("Packet callback failed");
+        var bytes = Get<byte[]>("readData");
+        var lengths = Get<int[]>("readLengths");
+        for (int i = 0; i < schema.Count; i++)
+        {
+            if ((lengths[i] >= 0) != expected.Has(i)) throw new Exception("Presence: " + i);
+            if (!expected.Has(i)) continue;
+            Compare(schema[i], expected.Bytes(i), bytes.AsSpan(schema.FieldOffset(i), lengths[i]));
+        }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 128; i++) Call("OnTSMPVariableReceived");
+        clock.Stop();
+        Debug.Log("TNMC VM decode ms=" + clock.Elapsed.TotalMilliseconds / 128 + " packet=" + written);
+        packet[20] ^= 1;
+        Call("OnTSMPVariableReceived");
+        if (Get<int>("invalidPackets") != 1 || Get<int>("receivedPackets") != 129 ||
+            !ReferenceEquals(bytes, Get<byte[]>("readData"))) throw new Exception("VM CRC failure");
+        packet[20] ^= 1;
+        Set("transmit", true);
+        Set("precisionCap", 24);
+        Call("BeginPortable");
+        for (int i = 0; i < schema.Count; i++)
+        {
+            if (!frame.Has(i)) continue;
+            frame.Bytes(i).CopyTo(Get<byte[]>("writeData").AsSpan(schema.FieldOffset(i)));
+            Get<int[]>("writeLengths")[i] = frame.Bytes(i).Length;
+        }
+        Call("PublishPortable");
+        var outgoing = Get<byte[]>("outgoing");
+        var actual = new TNMCFrame(schema);
+        if (!Get<bool>("publishSucceeded") || !stream.TryDecode(outgoing, outgoing.Length, actual))
+            throw new Exception("Udon packet rejected");
+        for (int i = 0; i < schema.Count; i++)
+            Compare(schema[i], expected.Bytes(i), actual.Bytes(i));
+        clock.Restart();
+        for (int i = 0; i < 128; i++) Call("PublishPortable");
+        clock.Stop();
+        Debug.Log("TNMC VM encode ms=" + clock.Elapsed.TotalMilliseconds / 128 + " packet=" + outgoing.Length);
+        var all = new TNMCSchema(DecoderTarget.Portable, Enumerable.Range(1, 15).Select(i =>
+            new TNMCField("type" + i, (FieldType)i, 80)).ToArray());
+        var exact = new TNMCFrame(all);
+        exact.TrySet(0, true);
+        exact.TrySet(1, int.MinValue);
+        exact.TrySet(2, BitConverter.Int32BitsToSingle(0x7FC00555));
+        exact.TrySet(3, Vector2.negativeInfinity);
+        exact.TrySet(4, new Vector3(5f, -1f, -0f));
+        exact.TrySet(5, Quaternion.Euler(48f, -39f, 89f));
+        exact.TrySetString(6, "");
+        exact.TrySetArray(7, new byte[] { 128, 240, 0, 255 });
+        exact.TrySetArray(8, new[] {true, false, false, true, true, false, true, false, true});
+        exact.TrySetArray(9, new[] {int.MinValue, int.MaxValue, -1});
+        exact.TrySetArray(10, new[] {0.1f, float.NaN, -99f});
+        exact.TrySetArray(11, new[] {Vector2.right, Vector2.left});
+        exact.TrySetArray(12, new[] {Vector3.left, Vector3.down});
+        exact.TrySetArray(13, new[] {Quaternion.identity, Quaternion.identity});
+        exact.TrySetStrings(14, new[] {"", "\uD83D\uDC41\uFE0F", "test"});
+        var exactStream = new TNMCStream(all);
+        var full = new byte[all.MaxPacketSize];
+        if (!exactStream.TryEncode(exact, full, out int size)) throw new Exception("All types");
+        Array.Resize(ref full, size);
+        Set("portableLayout", PortableLayout.Bake(all));
+        Set("incoming", full);
+        Call("OnTSMPVariableReceived");
+        Call("BeginPortable");
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (!exact.Has(i)) throw new Exception("Missing fixture field " + i);
+            int n = Get<int[]>("readLengths")[i];
+            Compare(all[i], exact.Bytes(i), Get<byte[]>("readData").AsSpan(all.FieldOffset(i), n));
+            exact.Bytes(i).CopyTo(Get<byte[]>("writeData").AsSpan(all.FieldOffset(i)));
+            Get<int[]>("writeLengths")[i] = exact.Bytes(i).Length;
+        }
+        Call("PublishPortable");
+        var result = Get<byte[]>("outgoing");
+        var restored = new TNMCFrame(all);
+        if (!Get<bool>("publishSucceeded") || !exactStream.TryDecode(result, result.Length, restored))
+            throw new Exception("Failed exact VM send");
+        for (int i = 0; i < all.Count; i++) Compare(all[i], exact.Bytes(i), restored.Bytes(i));
+        Debug.Log("TNMC VM exact types=15 bytes=" + result.Length);
         Call("ResetReceiveState");
         if (Get<int>("receivedPackets") != 0) throw new Exception("Reset failed");
         Debug.Log("TNMC VM PASS client bytes=" + program.ByteCode.Length);
         UnityEngine.Object.DestroyImmediate(backing.gameObject);
+    }
+
+    private static void Compare(TNMCField field, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual)
+    {
+        if (actual.Length != expected.Length) throw new Exception("Wrong size " + field.key);
+        if (expected.SequenceEqual(actual)) return;
+        if (field.policy == CompressionPolicy.Lossless) throw new Exception("Lossless mismatch: " + field.key);
+        for (int j = 0; j < actual.Length; j += 4)
+        {
+            float error = Mathf.Abs(BitConverter.ToSingle(expected.Slice(j)) - BitConverter.ToSingle(actual.Slice(j)));
+            if (!(error <= 0.000001f)) throw new Exception("Lossy mismatch: " + field.key + " delta=" + error);
+        }
     }
 }
