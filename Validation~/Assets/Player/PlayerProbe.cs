@@ -23,6 +23,7 @@ public sealed class PlayerProbe : MonoBehaviour
             GpuProbe.Run(dataShader);
             if (lights)
             {
+                RateProbe.Budget(lights);
                 using var probe = new NeuralProbe(dataShader, lights);
                 probe.Lights();
                 probe.Report();

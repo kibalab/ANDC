@@ -5,6 +5,39 @@ using UnityEngine;
 
 public static class RateProbe
 {
+    public static void Budget(TNMCVectorModel lights)
+    {
+        var schema = new TNMCSchema(DecoderTarget.Gpu,
+            new TNMCField("level", FieldType.Float32) {policy = CompressionPolicy.FixedBudget, bits = 24},
+            new TNMCField("head", FieldType.Float32Array, 128) {policy = CompressionPolicy.FixedBudget, bits = 24},
+            new TNMCField("lights", FieldType.Float32Array, 128)
+                {policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f, model = lights},
+            new TNMCField("tail", FieldType.Float32Array, 128) {policy = CompressionPolicy.FixedBudget, bits = 24});
+        var source = new TNMCFrame(schema);
+        var analyzer = new TNMCAnalyzer(schema);
+        var levels = Enumerable.Range(0, 128).Select(i => i / 128f).ToArray();
+        var lamps = new float[128];
+        source.TrySetArray(1, levels);
+        source.TrySetArray(2, levels);
+        source.TrySetArray(3, levels);
+        for (int j = 0; j < 4096; j++)
+        {
+            double t = j / 60.0;
+            for (int i = 0; i < lamps.Length; i++)
+            {
+                double x = i * Math.PI / 64;
+                lamps[i] = (float)(0.5 + 0.22 * Math.Sin(x - t) + 0.13 * Math.Cos(x * 3 + 1.7 * t)
+                    + 0.07 * Math.Sin(x * 5 - t * 0.6) + 0.05 * Math.Cos(t * 0.4));
+            }
+            source.TrySet(0, levels[j % 128]);
+            source.TrySetArray(2, lamps);
+            if (!analyzer.Measure(source, 340)) throw new Exception("Mixed budget rejected");
+        }
+        if (analyzer[2].Violations != 0 || analyzer.MaxPacketBytes > 340 || analyzer[2].Blocks(BlockMode.Neural) < 1)
+            throw new Exception("Mixed budget mismatch");
+        Debug.Log("TNMC RATE mixed budget " + analyzer);
+    }
+
     public static void Run()
     {
         var switches = new bool[1024];

@@ -145,6 +145,33 @@ public static class DataProbe
         var copy = (byte[])packet.Clone();
         Require(!stream.TryEncode(src, packet, 0, 88, out int failed) && failed == 0 &&
             packet.SequenceEqual(copy), "atomic overflow");
+        schema = new TNMCSchema(new TNMCField("text", FieldType.UTF8String, 128),
+            new TNMCField("optional", FieldType.Int32Array, 16),
+            new TNMCField("rot", FieldType.QuaternionArray, 64) { policy = CompressionPolicy.FixedBudget, bits = 18 },
+            new TNMCField("value", FieldType.Float32) { policy = CompressionPolicy.FixedBudget, bits = 15 },
+            new TNMCField("constant", FieldType.Float32Array, 128) { policy = CompressionPolicy.FixedBudget, bits = 16 });
+        src = new TNMCFrame(schema);
+        dst = new TNMCFrame(schema);
+        stream = new TNMCStream(schema);
+        packet = new byte[schema.MaxPacketSize];
+        src.TrySetString(0, "Hello");
+        src.TrySetArray(2, Enumerable.Range(0, 64).Select(i => Quaternion.Euler(i * 5, i * 4, -i * 2)).ToArray());
+        src.TrySet(3, 0.23f);
+        src.TrySetArray(4, new float[128]);
+        int successes = 0;
+        for (int budget = 70; budget < 540; budget++)
+        {
+            if (!stream.TryEncode(src, packet, 0, budget, out int used))
+            {
+                Require(successes == 0, "budget search regression");
+                continue;
+            }
+            Require(used <= budget && stream.TryDecode(packet, used, dst) && dst.GetString(0) == "Hello" &&
+                !dst.Has(1) && dst.Bytes(4).SequenceEqual(src.Bytes(4)) && dst.TryGet(3, out float v) &&
+                Math.Abs(v - 0.23f) <= 0.17f && dst.Bytes(2).Length == 1024, "mixed budget");
+            successes++;
+        }
+        Require(successes > 300, "mixed budget success count");
     }
 
     private static void Controls()

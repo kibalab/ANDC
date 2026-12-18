@@ -9,6 +9,7 @@ namespace K13A.TNMC
         private readonly TNMCSchema _schema;
         private readonly TNMCFrame _scratch;
         private readonly byte[] _packet;
+        private readonly byte[] _full;
         private readonly BlockCodec _blocks;
 
         public TNMCStream(TNMCSchema schema)
@@ -16,6 +17,7 @@ namespace K13A.TNMC
             _schema = schema ?? throw new ArgumentNullException(nameof(schema));
             _scratch = new TNMCFrame(schema);
             _packet = new byte[schema.MaxPacketSize];
+            if (schema.Adjustable) _full = new byte[schema.MaxPacketSize];
             _blocks = new BlockCodec(schema);
             Wire.Put32(_packet, 0, Magic);
             Wire.Put32(_packet, 4, (uint)schema.Fingerprint);
@@ -31,20 +33,13 @@ namespace K13A.TNMC
             written = 0;
             if (source?.Schema != _schema || packet == null || offset < 0 || budget < Overhead ||
                 offset > packet.Length - budget) return false;
-            int length = Encode(source, 24);
+            int length = Encode(source);
             if (length > budget)
             {
                 if (!_schema.Adjustable) return false;
-                int low = 2, high = 23;
-                while (low <= high)
-                {
-                    int mid = (low + high) / 2;
-                    if (Encode(source, mid) <= budget) low = mid + 1;
-                    else high = mid - 1;
-                }
-                if (high < 2) return false;
-                length = Encode(source, high);
-                if (length > budget) return false;
+                Buffer.BlockCopy(_packet, 0, _full, 0, length);
+                length = FitBudget(source, budget);
+                if (length == 0) return false;
             }
             Wire.Put16(_packet, 12, length);
             Wire.Put32(_packet, length - 4, Wire.Crc(_packet, 0, length - 4));
@@ -53,8 +48,9 @@ namespace K13A.TNMC
             return true;
         }
 
-        private int Encode(TNMCFrame source, int cap)
+        private int Encode(TNMCFrame source)
         {
+            const int cap = 24;
             int p = 16;
             int flags = cap;
             for (int i = 0; i < _schema.Count; i++)
@@ -87,6 +83,82 @@ namespace K13A.TNMC
                 Wire.Put16(_packet, directory + 2 * l.Column, p);
             }
             return p + 4;
+        }
+
+        private int FitBudget(TNMCFrame source, int budget)
+        {
+            int mask = _full[14] & 128;
+            int start = 16 + (mask == 0 ? 0 : (_schema.Count + 7) / 8);
+            int fixedBits = (_full[14] & 64) != 0 ? _schema.RawFixedBits : _schema.FixedBits[24];
+            int directory = start + (fixedBits + 7) / 8;
+            int first = directory + 2 * _schema.Columns;
+            for (int cap = 23; cap >= 2; cap--)
+            {
+                int dir = start + (_schema.FixedBits[cap] + 7) / 8;
+                int estimated = dir + 2 * _schema.Columns + 4;
+                int block = first;
+                foreach (ref readonly var l in _schema.Fields.AsSpan())
+                {
+                    if (!l.Variable) continue;
+                    int next = Wire.U16(_full, directory + 2 * l.Column);
+                    int bytes = next - block;
+                    if (bytes != 0 && l.Field.policy == CompressionPolicy.FixedBudget && l.Bits > cap)
+                    {
+                        int count = Wire.U16(_full, block + 1) / l.Stride;
+                        bytes = Math.Min(bytes, 3 + (count * l.ScalarBits(cap) + 7) / 8);
+                    }
+                    estimated += bytes;
+                    block = next;
+                }
+                if (estimated > budget) continue;
+                bool raw = !EncodeFixed(source, start, cap, false);
+                if (raw)
+                {
+                    dir = start + (_schema.RawFixedBits + 7) / 8;
+                    EncodeFixed(source, start, cap, true);
+                }
+                _packet[14] = (byte)(mask | cap | (raw ? 64 : 0));
+                int end = RepackColumns(source, cap, directory, dir);
+                if (end > 0 && end + 4 <= budget) return end + 4;
+            }
+            return 0;
+        }
+
+        private int RepackColumns(TNMCFrame source, int cap, int directory, int dir)
+        {
+            int block = directory + 2 * _schema.Columns;
+            int pos = dir + 2 * _schema.Columns;
+            for (int i = 0; i < _schema.Count; i++)
+            {
+                ref readonly var l = ref _schema.Fields[i];
+                if (!l.Variable) continue;
+                int next = Wire.U16(_full, directory + 2 * l.Column);
+                int bytes = next - block;
+                bool copy = bytes != 0;
+                if (copy && l.Field.policy == CompressionPolicy.FixedBudget && l.Bits > cap)
+                {
+                    int length = source.Lengths[i];
+                    int packed = 3 + (length / l.Stride * l.ScalarBits(cap) + 7) / 8;
+                    bool wasPacked = _full[block] == (byte)BlockMode.Packed;
+                    if (wasPacked || packed < bytes)
+                    {
+                        int bit = (pos + 3) * 8;
+                        if (Quantization.Encode(l, cap, source.Data, l.Offset, length, _packet, ref bit))
+                        {
+                            _packet[pos] = (byte)BlockMode.Packed;
+                            Wire.Put16(_packet, pos + 1, length);
+                            bytes = packed;
+                            copy = false;
+                        }
+                        else if (wasPacked) return 0;
+                    }
+                }
+                if (copy) Buffer.BlockCopy(_full, block, _packet, pos, bytes);
+                pos += bytes;
+                block = next;
+                Wire.Put16(_packet, dir + 2 * l.Column, pos);
+            }
+            return pos;
         }
 
         private bool EncodeFixed(TNMCFrame source, int start, int cap, bool raw)

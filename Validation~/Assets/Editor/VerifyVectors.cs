@@ -6,6 +6,8 @@ using UnityEngine;
 
 public static class VerifyVectors
 {
+    public static void Budget() => RateProbe.Budget(AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/Lights.tnv"));
+
     public static void Run()
     {
         var shader = Shader.Find("TNMC/Read Field");
