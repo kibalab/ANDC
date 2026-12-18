@@ -1,15 +1,15 @@
 using System;
 using System.Linq;
-using K13A.TNMC;
+using K13A.ANDC;
 using K13A.TSMP;
-using K13A.TSMP.TNMC;
+using K13A.TSMP.ANDC;
 using UnityEngine;
 
 internal static class PortableProbe
 {
     public static void Check()
     {
-        var channel = new GameObject("Portable").AddComponent<TSMPNetworkTNMC>();
+        var channel = new GameObject("Portable").AddComponent<TSMPNetworkANDC>();
         try
         {
             var crc = Crc32Runtime.EnsureTable(null);
@@ -17,21 +17,21 @@ internal static class PortableProbe
             int frames = 0, invalid = 0;
             for (int cap = 2; cap <= 24; cap++)
             {
-                var schema = new TNMCSchema(DecoderTarget.Portable,
-                    new TNMCField("switch", FieldType.Bool),
-                    new TNMCField("id", FieldType.Int32),
-                    new TNMCField("rotation", FieldType.Quaternion) { policy = CompressionPolicy.FixedBudget, bits = cap },
-                    new TNMCField("scale", FieldType.Vector3) { policy = CompressionPolicy.ErrorBounded },
-                    new TNMCField("ints", FieldType.Int32Array, 64),
-                    new TNMCField("blob", FieldType.RawBytes, 256),
-                    new TNMCField("flags", FieldType.BoolArray, 64),
-                    new TNMCField("pos", FieldType.Vector2Array, 40) { policy = CompressionPolicy.FixedBudget, bits = 24 },
-                    new TNMCField("quats", FieldType.QuaternionArray, 32) { policy = CompressionPolicy.ErrorBounded, tolerance = 0.1f },
-                    new TNMCField("text", FieldType.UTF8StringArray, 96));
+                var schema = new ANDCSchema(DecoderTarget.Portable,
+                    new ANDCField("switch", FieldType.Bool),
+                    new ANDCField("id", FieldType.Int32),
+                    new ANDCField("rotation", FieldType.Quaternion) { policy = CompressionPolicy.FixedBudget, bits = cap },
+                    new ANDCField("scale", FieldType.Vector3) { policy = CompressionPolicy.ErrorBounded },
+                    new ANDCField("ints", FieldType.Int32Array, 64),
+                    new ANDCField("blob", FieldType.RawBytes, 256),
+                    new ANDCField("flags", FieldType.BoolArray, 64),
+                    new ANDCField("pos", FieldType.Vector2Array, 40) { policy = CompressionPolicy.FixedBudget, bits = 24 },
+                    new ANDCField("quats", FieldType.QuaternionArray, 32) { policy = CompressionPolicy.ErrorBounded, tolerance = 0.1f },
+                    new ANDCField("text", FieldType.UTF8StringArray, 96));
                 channel.portableLayout = PortableLayout.Bake(schema);
-                var source = new TNMCFrame(schema);
-                var result = new TNMCFrame(schema);
-                var stream = new TNMCStream(schema);
+                var source = new ANDCFrame(schema);
+                var result = new ANDCFrame(schema);
+                var stream = new ANDCStream(schema);
                 var native = new byte[schema.MaxPacketSize];
                 var samples = Enumerable.Range(0, 40).Select(i => new Vector2(i / 40f, 1 - i / 40f)).ToArray();
                 var q = Enumerable.Range(0, 32).Select(i => Quaternion.Euler(i * -12f, i * 69f, i * 32f)).ToArray();
@@ -92,7 +92,7 @@ internal static class PortableProbe
                     if (channel.receivedPackets != frames) throw new Exception("Validator divergence");
                 }
             }
-            Debug.Log($"TNMC BRIDGE Portable roundtrips={23 * 64} resealed={23 * 64} rejected={invalid}");
+            Debug.Log($"ANDC BRIDGE Portable roundtrips={23 * 64} resealed={23 * 64} rejected={invalid}");
         }
         finally { UnityEngine.Object.DestroyImmediate(channel.gameObject); }
     }

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -12,30 +12,30 @@ public static class Verify
 {
     private static void Check(bool pass, string name)
     {
-        if (!pass) throw new InvalidOperationException("TNMC failure: " + name);
+        if (!pass) throw new InvalidOperationException("ANDC failure: " + name);
     }
 
     public static void Run()
     {
         DataProbe.Run();
-        GpuProbe.Run(Shader.Find("TNMC/Read Field"));
-        var shader = Shader.Find("TNMC/Decode Pose");
+        GpuProbe.Run(Shader.Find("ANDC/Read Field"));
+        var shader = Shader.Find("ANDC/Decode Pose");
         Check(shader && shader.isSupported, "decoder shader");
         var material = new Material(shader);
         ShaderUtil.CompilePass(material, 0, true);
         foreach (var error in ShaderUtil.GetShaderMessages(shader)) Debug.Log(error.message);
         Check(!ShaderUtil.ShaderHasError(shader), "shader compilation");
-        var models = AssetDatabase.FindAssets("t:TNMCModel", new[] { "Assets/Generated" })
-            .Select(id => AssetDatabase.LoadAssetAtPath<TNMCModel>(AssetDatabase.GUIDToAssetPath(id)))
+        var models = AssetDatabase.FindAssets("t:ANDCModel", new[] { "Assets/Generated" })
+            .Select(id => AssetDatabase.LoadAssetAtPath<ANDCModel>(AssetDatabase.GUIDToAssetPath(id)))
             .OrderBy(m => m.PacketSize).ToArray();
         Check(models.Length > 0, "no trained models");
         foreach (var model in models)
         {
             RunModel(model, material, "test");
-            if (File.Exists("Results/holdout.tnposes")) RunModel(model, material, "holdout");
+            if (File.Exists("Results/holdout.andcposes")) RunModel(model, material, "holdout");
         }
         Object.DestroyImmediate(material);
-        Debug.Log("TNMC PASS: " + SystemInfo.graphicsDeviceType + " " + SystemInfo.graphicsDeviceName);
+        Debug.Log("ANDC PASS: " + SystemInfo.graphicsDeviceType + " " + SystemInfo.graphicsDeviceName);
     }
 
     private static float Angle(Quaternion a, Quaternion b)
@@ -44,20 +44,20 @@ public static class Verify
         return 2f * Mathf.Rad2Deg * Mathf.Atan2(new Vector3(d.x, d.y, d.z).magnitude, Mathf.Abs(d.w));
     }
 
-    private static void RunModel(TNMCModel model, Material mat, string dataset)
+    private static void RunModel(ANDCModel model, Material mat, string dataset)
     {
-        using var reader = new BinaryReader(File.OpenRead($"Results/{dataset}.tnposes"));
-        Check(reader.ReadUInt32() == 0x31504E54 && reader.ReadInt32() == model.JointCount, "fixture layout");
+        using var reader = new BinaryReader(File.OpenRead($"Results/{dataset}.andcposes"));
+        Check(reader.ReadUInt32() == 0x50444e41 && reader.ReadInt32() == model.JointCount, "fixture layout");
         int n = model.JointCount;
         for (int i = 0; i < n; i++) Check(reader.ReadByte() == (int)model.Joint(i), "joint id");
-        var encode = new TNMCCodec(model);
-        var decode = new TNMCCodec(model);
+        var encode = new ANDCCodec(model);
+        var decode = new ANDCCodec(model);
         var pose = new Quaternion[n];
         var decoded = new Quaternion[n];
         var packet = new byte[model.PacketSize];
         var tex = new Texture2D(packet.Length / 4, 1, TextureFormat.RGBA32, false, true);
         var rt = RenderTexture.GetTemporary(n + 2, 1, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
-        mat.SetTexture("_TNMCWeights", model.DecoderTexture);
+        mat.SetTexture("_ANDCWeights", model.DecoderTexture);
         var errors = new List<float>();
         var rig = Object.Instantiate(Fixture.Rig).GetComponent<Animator>();
         rig.Rebind();
@@ -136,7 +136,7 @@ public static class Verify
         Check(!decode.TryDecode(invalid, decoded, out _, out _), "different model");
         Check(ReadGpu(tex, invalid, rt, mat).All(v => v == Vector4.zero), "GPU model mismatch");
         invalid = (byte[])packet.Clone();
-        invalid[TNMCCodec.PrefixSize] = 0;
+        invalid[ANDCCodec.PrefixSize] = 0;
         Check(!decode.TryDecode(invalid, decoded, out _, out _), "invalid latent");
         invalid = (byte[])packet.Clone();
         Array.Copy(BitConverter.GetBytes(float.NaN), 0, invalid, 12, 4);
@@ -153,14 +153,14 @@ public static class Verify
         int rawBytes = sizeof(float) * (4 * (n + 1) + 3);
         double Saved(double bytes) => 100 * (1 - bytes / rawBytes);
         string label = $"{model.name} data={dataset}";
-        Debug.Log($"TNMC size={label} raw={rawBytes} minBytes={minBytes} totalBytes={totalBytes} maxBytes={maxBytes} " +
+        Debug.Log($"ANDC size={label} raw={rawBytes} minBytes={minBytes} totalBytes={totalBytes} maxBytes={maxBytes} " +
             $"minSavedPct={Saved(maxBytes):F3} avgSavedPct={Saved((double)totalBytes / count):F3} maxSavedPct={Saved(minBytes):F3}");
         LogExceedance(label, "deg", errors, n, 1, 3, 5);
         LogExceedance(label, "mm", distances, ends.Length, 10, 30, 50);
         errors.Sort();
         distances.Sort();
-        Debug.Log($"TNMC reach={model.name} data={dataset} mm={distances.Average():F2} p95={distances[(int)(distances.Count*0.95f)]:F2} max={distances.Last():F2}");
-        Debug.Log($"TNMC model={model.name} data={dataset} joints={n} packet={packet.Length} frames={count} avgBytes={(double)totalBytes/count:F2} corrections={corrections} mean={errors.Average():F3} p95={errors[(int)(errors.Count*0.95f)]:F3} max={errors.Last():F3} baseMax={uncorrectedMax:F3} gpu={gpu} delta={worst:E3}");
+        Debug.Log($"ANDC reach={model.name} data={dataset} mm={distances.Average():F2} p95={distances[(int)(distances.Count*0.95f)]:F2} max={distances.Last():F2}");
+        Debug.Log($"ANDC model={model.name} data={dataset} joints={n} packet={packet.Length} frames={count} avgBytes={(double)totalBytes/count:F2} corrections={corrections} mean={errors.Average():F3} p95={errors[(int)(errors.Count*0.95f)]:F3} max={errors.Last():F3} baseMax={uncorrectedMax:F3} gpu={gpu} delta={worst:E3}");
     }
 
     private static void LogExceedance(string label, string unit, List<float> errors, int perFrame, params int[] limits)
@@ -180,15 +180,15 @@ public static class Verify
                 exceeded += hits;
                 if (hits > 0) affected++;
             }
-            Debug.Log($"TNMC exceed={label} limit={limit}{unit} samples={exceeded}/{errors.Count} " +
+            Debug.Log($"ANDC exceed={label} limit={limit}{unit} samples={exceeded}/{errors.Count} " +
                 $"minHits={min} maxHits={max} perFrame={perFrame} samplePct={100.0 * exceeded / errors.Count:F4} " +
                 $"frames={affected}/{frames} framePct={100.0 * affected / frames:F4}");
         }
     }
 
-    private static void CheckCorrections(TNMCModel model, Quaternion[] pose, Texture2D tex, RenderTexture rt, Material mat)
+    private static void CheckCorrections(ANDCModel model, Quaternion[] pose, Texture2D tex, RenderTexture rt, Material mat)
     {
-        var codec = new TNMCCodec(model) { CorrectionThresholdDegrees = 0 };
+        var codec = new ANDCCodec(model) { CorrectionThresholdDegrees = 0 };
         var packet = new byte[model.PacketSize];
         var output = new Quaternion[pose.Length];
         int start = model.BasePacketSize;
@@ -243,10 +243,10 @@ public static class Verify
         return request.GetData<Vector4>().ToArray();
     }
 
-    private static void RunRig(TNMCModel model, Quaternion[] joints, byte[] packet)
+    private static void RunRig(ANDCModel model, Quaternion[] joints, byte[] packet)
     {
-        var a = Object.Instantiate(Fixture.Rig).AddComponent<TNMCHumanoid>();
-        var b = Object.Instantiate(Fixture.Rig).AddComponent<TNMCHumanoid>();
+        var a = Object.Instantiate(Fixture.Rig).AddComponent<ANDCHumanoid>();
+        var b = Object.Instantiate(Fixture.Rig).AddComponent<ANDCHumanoid>();
         a.Model = b.Model = model;
         var source = a.GetComponent<Animator>();
         var target = b.GetComponent<Animator>();
@@ -256,7 +256,7 @@ public static class Verify
         for (int i = 0; i < joints.Length; i++) source.GetBoneTransform(model.Joint(i)).localRotation = joints[i];
         source.GetBoneTransform(HumanBodyBones.Hips).localPosition = new Vector3(1, 2, 3);
         Check(a.TryEncode(packet) && b.TryApply(packet), "animator loopback");
-        Check(new TNMCCodec(model).TryDecode(packet, joints, out var pos, out _), "rig decode");
+        Check(new ANDCCodec(model).TryDecode(packet, joints, out var pos, out _), "rig decode");
         Check(target.GetBoneTransform(HumanBodyBones.Hips).localPosition == pos, "hips applied");
         for (int i = 0; i < joints.Length; i++)
             Check(Quaternion.Angle(joints[i], target.GetBoneTransform(model.Joint(i)).localRotation) < 0.1f, "bone applied");

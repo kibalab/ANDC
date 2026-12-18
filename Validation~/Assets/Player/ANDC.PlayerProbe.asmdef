@@ -1,0 +1,4 @@
+{
+  "name": "ANDC.PlayerProbe",
+  "references": ["K13A.ANDC"]
+}

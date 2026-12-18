@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 using Random = System.Random;
 using Stopwatch = System.Diagnostics.Stopwatch;
@@ -10,7 +10,7 @@ public static class DataProbe
 {
     private static void Require(bool result, string label)
     {
-        if (!result) throw new InvalidOperationException("TNMC data: " + label);
+        if (!result) throw new InvalidOperationException("ANDC data: " + label);
     }
 
     public static void Run()
@@ -25,32 +25,32 @@ public static class DataProbe
         Controls();
         Compact();
         Metrics();
-        Debug.Log("TNMC DATA PASS");
+        Debug.Log("ANDC DATA PASS");
     }
 
     private static void Metrics()
     {
-        var relative = new TNMCField("gain", FieldType.Float32)
+        var relative = new ANDCField("gain", FieldType.Float32)
         {
             policy = CompressionPolicy.ErrorBounded, metric = ErrorMetric.Relative, minimum = -1, maximum = 1,
             tolerance = .01f, absoluteFloor = .0001f
         };
-        var point = new TNMCField("point", FieldType.Vector3Array, 32)
+        var point = new ANDCField("point", FieldType.Vector3Array, 32)
         {
             policy = CompressionPolicy.ErrorBounded, metric = ErrorMetric.Euclidean, minimum = -1, maximum = 1
         };
-        var color = new TNMCField("rgba", FieldType.Float32Array, 4)
+        var color = new ANDCField("rgba", FieldType.Float32Array, 4)
             { policy = CompressionPolicy.ErrorBounded, metric = ErrorMetric.Euclidean };
-        var matrix = new TNMCField("matrix", FieldType.Float32Array, 16)
+        var matrix = new ANDCField("matrix", FieldType.Float32Array, 16)
             { policy = CompressionPolicy.ErrorBounded, metric = ErrorMetric.Euclidean, minimum = -5, maximum = 5 };
         foreach (var target in new[] { DecoderTarget.Cpu, DecoderTarget.Gpu })
         {
-            var schema = new TNMCSchema(target, relative, point, color, matrix,
-                new TNMCField("exact", FieldType.Float32Array, 16));
-            var frame = new TNMCFrame(schema);
-            var read = new TNMCFrame(schema);
-            var analyzer = new TNMCAnalyzer(schema);
-            var wire = new TNMCStream(schema);
+            var schema = new ANDCSchema(target, relative, point, color, matrix,
+                new ANDCField("exact", FieldType.Float32Array, 16));
+            var frame = new ANDCFrame(schema);
+            var read = new ANDCFrame(schema);
+            var analyzer = new ANDCAnalyzer(schema);
+            var wire = new ANDCStream(schema);
             var packet = new byte[schema.MaxPacketSize];
             var points = new Vector3[32];
             for (int i = 0; i < 1024; i++)
@@ -72,20 +72,20 @@ public static class DataProbe
                     read.TryGetMatrix(4, out var value) && value.Equals(exact), "structured error");
             }
             for (int i = 0; i < schema.Count; i++) Require(analyzer[i].Violations == 0, "metric violation");
-            Debug.Log($"TNMC DATA metrics {target} PASS {analyzer.MeanPacketBytes:F2} B from {analyzer.SourceBytes/analyzer.Frames} B");
+            Debug.Log($"ANDC DATA metrics {target} PASS {analyzer.MeanPacketBytes:F2} B from {analyzer.SourceBytes/analyzer.Frames} B");
         }
-        try { _ = new TNMCSchema(DecoderTarget.Portable, relative); }
+        try { _ = new ANDCSchema(DecoderTarget.Portable, relative); }
         catch (ArgumentException) { return; }
         throw new Exception("Unexpected portable metric");
     }
 
     private static void Compact()
     {
-        var schema = TNMCSchema.Compact(DecoderTarget.Cpu, 0,
-            new TNMCField("enable", FieldType.Bool), new TNMCField("cue", FieldType.Int32));
-        var stream = new TNMCStream(schema);
-        var src = new TNMCFrame(schema);
-        var dst = new TNMCFrame(schema);
+        var schema = ANDCSchema.Compact(DecoderTarget.Cpu, 0,
+            new ANDCField("enable", FieldType.Bool), new ANDCField("cue", FieldType.Int32));
+        var stream = new ANDCStream(schema);
+        var src = new ANDCFrame(schema);
+        var dst = new ANDCFrame(schema);
         var packet = Enumerable.Repeat((byte)171, 22).ToArray();
         src.TrySet(0, true);
         Require(!stream.TryEncode(src, packet, out _), "missing compact value");
@@ -95,9 +95,9 @@ public static class DataProbe
             packet[1] == 171 && packet[19] == 171, "compact bounds");
         Require(stream.TryDecode(packet, 2, n, dst) && dst.TryGet(0, out bool on) && on &&
             dst.TryGet(1, out int value) && value == int.MinValue, "compact round trip");
-        var other = TNMCSchema.Compact(DecoderTarget.Cpu, 0,
-            new TNMCField("visible", FieldType.Bool), new TNMCField("cue", FieldType.Int32));
-        Require(!new TNMCStream(other).TryDecode(packet, 2, n, new TNMCFrame(other)), "compact schema mismatch");
+        var other = ANDCSchema.Compact(DecoderTarget.Cpu, 0,
+            new ANDCField("visible", FieldType.Bool), new ANDCField("cue", FieldType.Int32));
+        Require(!new ANDCStream(other).TryDecode(packet, 2, n, new ANDCFrame(other)), "compact schema mismatch");
         for (int i = 0; i < n; i++)
         {
             Require(!stream.TryDecode(packet, 2, i, dst), "compact truncated");
@@ -106,18 +106,18 @@ public static class DataProbe
             packet[i + 2] ^= 128;
         }
         Require(dst.TryGet(1, out value) && value == int.MinValue, "compact atomic decode");
-        var metrics = new TNMCAnalyzer(schema);
+        var metrics = new ANDCAnalyzer(schema);
         Require(metrics.Measure(src) && metrics.PacketBytes == 17 && metrics[1].Violations == 0, "compact metrics");
-        Debug.Log("TNMC DATA compact PASS");
+        Debug.Log("ANDC DATA compact PASS");
     }
 
-    public static void CompactFloats(TNMCVectorModel model)
+    public static void CompactFloats(ANDCVectorModel model)
     {
-        var schema = TNMCSchema.Compact(DecoderTarget.Cpu, 0,
-            new TNMCField("lights", FieldType.Float32Array, 128) { policy = CompressionPolicy.FixedBudget, model = model });
-        var codec = new TNMCStream(schema);
-        var src = new TNMCFrame(schema);
-        var dst = new TNMCFrame(schema);
+        var schema = ANDCSchema.Compact(DecoderTarget.Cpu, 0,
+            new ANDCField("lights", FieldType.Float32Array, 128) { policy = CompressionPolicy.FixedBudget, model = model });
+        var codec = new ANDCStream(schema);
+        var src = new ANDCFrame(schema);
+        var dst = new ANDCFrame(schema);
         var raw = new float[128];
         var packet = new byte[schema.MaxPacketSize + 3];
         Require(src.TrySetArray<float>(0, raw.AsSpan(0, 127)) && !codec.TryEncode(src, packet, out _), "short tensor");
@@ -126,26 +126,26 @@ public static class DataProbe
             codec.TryDecode(packet, 3, length, dst) && dst.Bytes(0).Length == 512, "compact tensor");
         raw[0] = float.NaN;
         Require(src.TrySetArray(0, raw) && !codec.TryEncode(src, packet, out _), "non-finite tensor");
-        var bounded = TNMCSchema.BoundedCompact(DecoderTarget.Gpu,
-            new TNMCField("lights", FieldType.Float32Array, 128) { policy = CompressionPolicy.ErrorBounded,
+        var bounded = ANDCSchema.BoundedCompact(DecoderTarget.Gpu,
+            new ANDCField("lights", FieldType.Float32Array, 128) { policy = CompressionPolicy.ErrorBounded,
                 metric = ErrorMetric.Relative, tolerance = .01f, absoluteFloor = .0001f, model = model });
-        var test = new TNMCAnalyzer(bounded);
-        var input = new TNMCFrame(bounded);
+        var test = new ANDCAnalyzer(bounded);
+        var input = new ANDCFrame(bounded);
         for (int i = 0; i < 128; i++)
         {
             raw[i] = i % 3 == 0 ? 0 : i / 32f;
             Require(input.TrySetArray(0, raw) && test.Measure(input) && test[0].Violations == 0, "bounded tensor");
         }
-        Debug.Log("TNMC DATA compact tensor PASS");
+        Debug.Log("ANDC DATA compact tensor PASS");
     }
 
     private static void Exact(DecoderTarget target)
     {
-        var schema = new TNMCSchema(target, Enumerable.Range(1, 15)
-            .Select(i => new TNMCField("k" + i, (FieldType)i, 128)).ToArray());
-        var src = new TNMCFrame(schema);
-        var dst = new TNMCFrame(schema);
-        var stream = new TNMCStream(schema);
+        var schema = new ANDCSchema(target, Enumerable.Range(1, 15)
+            .Select(i => new ANDCField("k" + i, (FieldType)i, 128)).ToArray());
+        var src = new ANDCFrame(schema);
+        var dst = new ANDCFrame(schema);
+        var stream = new ANDCStream(schema);
         var input = new byte[schema.MaxPacketSize + 5];
         var v = new Vector3(0.001f, -5, 22);
         const string text = "a\0\uD83D\uDC41\uFE0F\uD55C\u65E5";
@@ -181,29 +181,29 @@ public static class DataProbe
         Require(src.TrySetString(6, "") && src.TrySetArray(7, Array.Empty<byte>()), "empty");
         Require(stream.TryEncode(src, input, out n) && stream.TryDecode(input, n, dst)
             && !dst.Has(1) && dst.Has(7) && dst.GetString(6) == "" && !dst.Has(14), "missing vs empty");
-        var mismatch = new TNMCSchema(new TNMCField("other", FieldType.Bool));
-        Require(!new TNMCStream(mismatch).TryDecode(input, n, new TNMCFrame(mismatch)), "schema mismatch");
+        var mismatch = new ANDCSchema(new ANDCField("other", FieldType.Bool));
+        Require(!new ANDCStream(mismatch).TryDecode(input, n, new ANDCFrame(mismatch)), "schema mismatch");
     }
 
-    public static TNMCSchema MotionSchema(DecoderTarget target)
+    public static ANDCSchema MotionSchema(DecoderTarget target)
     {
-        return new TNMCSchema(target,
-            new TNMCField("flag", FieldType.Bool),
-            new TNMCField("value", FieldType.Float32) { policy = CompressionPolicy.ErrorBounded, tolerance = 0.001f },
-            new TNMCField("position", FieldType.Vector3) { policy = CompressionPolicy.ErrorBounded,
+        return new ANDCSchema(target,
+            new ANDCField("flag", FieldType.Bool),
+            new ANDCField("value", FieldType.Float32) { policy = CompressionPolicy.ErrorBounded, tolerance = 0.001f },
+            new ANDCField("position", FieldType.Vector3) { policy = CompressionPolicy.ErrorBounded,
                 minimum = -10, maximum = 10, tolerance = 0.001f },
-            new TNMCField("rotations", FieldType.QuaternionArray, 52)
+            new ANDCField("rotations", FieldType.QuaternionArray, 52)
                 { policy = CompressionPolicy.ErrorBounded, tolerance = 0.5f },
-            new TNMCField("face", FieldType.Float32Array, 52)
+            new ANDCField("face", FieldType.Float32Array, 52)
                 { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f });
     }
 
     private static void Quantized(DecoderTarget target)
     {
         var schema = MotionSchema(target);
-        var src = new TNMCFrame(schema);
-        var dst = new TNMCFrame(schema);
-        var stream = new TNMCStream(schema);
+        var src = new ANDCFrame(schema);
+        var dst = new ANDCFrame(schema);
+        var stream = new ANDCStream(schema);
         var packet = new byte[schema.MaxPacketSize];
         var rotations = new Quaternion[52];
         var values = new float[52];
@@ -242,11 +242,11 @@ public static class DataProbe
 
     private static void Budgets()
     {
-        var schema = new TNMCSchema(new TNMCField("a", FieldType.Float32Array, 256)
+        var schema = new ANDCSchema(new ANDCField("a", FieldType.Float32Array, 256)
             { policy = CompressionPolicy.FixedBudget, bits = 18 });
-        var stream = new TNMCStream(schema);
-        var src = new TNMCFrame(schema);
-        var dst = new TNMCFrame(schema);
+        var stream = new ANDCStream(schema);
+        var src = new ANDCFrame(schema);
+        var dst = new ANDCFrame(schema);
         src.TrySetArray(0, Enumerable.Range(0, 256).Select(i => i / 255f).ToArray());
         var packet = new byte[schema.MaxPacketSize];
         for (int width = 2; width <= 18; width++)
@@ -258,14 +258,14 @@ public static class DataProbe
         var copy = (byte[])packet.Clone();
         Require(!stream.TryEncode(src, packet, 0, 88, out int failed) && failed == 0 &&
             packet.SequenceEqual(copy), "atomic overflow");
-        schema = new TNMCSchema(new TNMCField("text", FieldType.UTF8String, 128),
-            new TNMCField("optional", FieldType.Int32Array, 16),
-            new TNMCField("rot", FieldType.QuaternionArray, 64) { policy = CompressionPolicy.FixedBudget, bits = 18 },
-            new TNMCField("value", FieldType.Float32) { policy = CompressionPolicy.FixedBudget, bits = 15 },
-            new TNMCField("constant", FieldType.Float32Array, 128) { policy = CompressionPolicy.FixedBudget, bits = 16 });
-        src = new TNMCFrame(schema);
-        dst = new TNMCFrame(schema);
-        stream = new TNMCStream(schema);
+        schema = new ANDCSchema(new ANDCField("text", FieldType.UTF8String, 128),
+            new ANDCField("optional", FieldType.Int32Array, 16),
+            new ANDCField("rot", FieldType.QuaternionArray, 64) { policy = CompressionPolicy.FixedBudget, bits = 18 },
+            new ANDCField("value", FieldType.Float32) { policy = CompressionPolicy.FixedBudget, bits = 15 },
+            new ANDCField("constant", FieldType.Float32Array, 128) { policy = CompressionPolicy.FixedBudget, bits = 16 });
+        src = new ANDCFrame(schema);
+        dst = new ANDCFrame(schema);
+        stream = new ANDCStream(schema);
         packet = new byte[schema.MaxPacketSize];
         src.TrySetString(0, "Hello");
         src.TrySetArray(2, Enumerable.Range(0, 64).Select(i => Quaternion.Euler(i * 5, i * 4, -i * 2)).ToArray());
@@ -289,16 +289,16 @@ public static class DataProbe
 
     private static void Controls()
     {
-        var fields = new TNMCField[48];
-        for (int i = 0; i < 32; i++) fields[i] = new TNMCField("switch" + i, FieldType.Bool);
-        for (int i = 32; i < 48; i++) fields[i] = new TNMCField("level" + i, FieldType.Float32)
+        var fields = new ANDCField[48];
+        for (int i = 0; i < 32; i++) fields[i] = new ANDCField("switch" + i, FieldType.Bool);
+        for (int i = 32; i < 48; i++) fields[i] = new ANDCField("level" + i, FieldType.Float32)
             { policy = CompressionPolicy.ErrorBounded, tolerance = 0.001f };
-        var schema = new TNMCSchema(fields);
-        var src = new TNMCFrame(schema);
-        var dst = new TNMCFrame(schema);
+        var schema = new ANDCSchema(fields);
+        var src = new ANDCFrame(schema);
+        var dst = new ANDCFrame(schema);
         for (int i = 0; i < 32; i++) src.TrySet(i, i % 2 == 0);
         for (int i = 32; i < 48; i++) src.TrySet(i, (i - 32) / 15f);
-        var stream = new TNMCStream(schema);
+        var stream = new ANDCStream(schema);
         var packet = new byte[schema.MaxPacketSize];
         Require(stream.TryEncode(src, packet, out int n) && n == 42 && stream.TryDecode(packet, n, dst), "48 controls");
         for (int i = 0; i < 32; i++) Require(dst.TryGet(i, out bool b) && b == (i % 2 == 0), "boolean");
@@ -310,11 +310,11 @@ public static class DataProbe
     private static void RandomPackets(DecoderTarget target)
     {
         var random = new Random(173);
-        var schema = new TNMCSchema(target, new TNMCField("data", FieldType.RawBytes, 4096),
-            new TNMCField("int", FieldType.Int32Array, 1024));
-        var src = new TNMCFrame(schema);
-        var dst = new TNMCFrame(schema);
-        var codec = new TNMCStream(schema);
+        var schema = new ANDCSchema(target, new ANDCField("data", FieldType.RawBytes, 4096),
+            new ANDCField("int", FieldType.Int32Array, 1024));
+        var src = new ANDCFrame(schema);
+        var dst = new ANDCFrame(schema);
+        var codec = new ANDCStream(schema);
         var packet = new byte[schema.MaxPacketSize];
         var input = new byte[4096];
         var ints = new int[1024];
@@ -368,12 +368,12 @@ public static class DataProbe
             if (!codec.TryDecode(packet, n, dst))
                 Require(src.Bytes(0).SequenceEqual(dst.Bytes(0)) && src.Bytes(1).SequenceEqual(dst.Bytes(1)), "atomic failure");
         }
-        Debug.Log("TNMC DATA modes=" + modes.ToString("X") + " target=" + target);
+        Debug.Log("ANDC DATA modes=" + modes.ToString("X") + " target=" + target);
         Require(modes == (target == DecoderTarget.Cpu ? 0x1fb : target == DecoderTarget.Gpu ? 0x3b : 0x1b),
             "block mode coverage");
     }
 
-    private static void Benchmark(string name, TNMCStream codec, TNMCFrame src, TNMCFrame dst, byte[] packet, int raw)
+    private static void Benchmark(string name, ANDCStream codec, ANDCFrame src, ANDCFrame dst, byte[] packet, int raw)
     {
         const int runs = 2000;
         int size = 0;
@@ -387,7 +387,7 @@ public static class DataProbe
         long stop = Stopwatch.GetTimestamp();
         long gc = GC.GetAllocatedBytesForCurrentThread() - before;
         double us = 1e6 / (runs * (double)Stopwatch.Frequency);
-        Debug.Log($"TNMC BENCH {name} bytes={size}/{raw} encodeUs={(mid-start)*us:F3} decodeUs={(stop-mid)*us:F3} gc={gc}");
+        Debug.Log($"ANDC BENCH {name} bytes={size}/{raw} encodeUs={(mid-start)*us:F3} decodeUs={(stop-mid)*us:F3} gc={gc}");
         Require(gc == 0, "codec allocation");
     }
 }

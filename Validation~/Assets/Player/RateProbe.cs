@@ -1,25 +1,25 @@
 using System;
 using System.Linq;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 using Stopwatch = System.Diagnostics.Stopwatch;
 
 public static class RateProbe
 {
-    public static void Sustain(TNMCVectorModel lights)
+    public static void Sustain(ANDCVectorModel lights)
     {
         const int frames = 30000;
-        var schema = new TNMCSchema(DecoderTarget.Gpu,
-            new TNMCField("id", FieldType.Int32),
-            new TNMCField("lights", FieldType.Float32Array, 128)
+        var schema = new ANDCSchema(DecoderTarget.Gpu,
+            new ANDCField("id", FieldType.Int32),
+            new ANDCField("lights", FieldType.Float32Array, 128)
                 { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f, model = lights },
-            new TNMCField("controls", FieldType.Float32Array, 128)
+            new ANDCField("controls", FieldType.Float32Array, 128)
                 { policy = CompressionPolicy.FixedBudget, bits = 16 },
-            new TNMCField("cue", FieldType.UTF8String, 80));
-        var encoder = new TNMCStream(schema);
-        var decoder = new TNMCStream(schema);
-        var tx = new TNMCFrame(schema);
-        var rx = new TNMCFrame(schema);
+            new ANDCField("cue", FieldType.UTF8String, 80));
+        var encoder = new ANDCStream(schema);
+        var decoder = new ANDCStream(schema);
+        var tx = new ANDCFrame(schema);
+        var rx = new ANDCFrame(schema);
         var packet = new byte[schema.MaxPacketSize];
         var data = new float[128];
         var levels = new float[128];
@@ -65,21 +65,21 @@ public static class RateProbe
         }
         Array.Sort(times);
         double us = 1e6 / Stopwatch.Frequency;
-        Debug.Log($"TNMC RATE sustain={frames} injected={rejected} bytes={bytes/(double)frames:F2} gc={allocated} " +
+        Debug.Log($"ANDC RATE sustain={frames} injected={rejected} bytes={bytes/(double)frames:F2} gc={allocated} " +
             $"us median={times[frames/2]*us:F2} p95={times[frames*95/100]*us:F2} p99={times[frames*99/100]*us:F2} peak={times[frames-1]*us:F2}");
         if (allocated != 0) throw new Exception("Sustained path allocated");
     }
 
-    public static void Budget(TNMCVectorModel lights)
+    public static void Budget(ANDCVectorModel lights)
     {
-        var schema = new TNMCSchema(DecoderTarget.Gpu,
-            new TNMCField("level", FieldType.Float32) {policy = CompressionPolicy.FixedBudget, bits = 24},
-            new TNMCField("head", FieldType.Float32Array, 128) {policy = CompressionPolicy.FixedBudget, bits = 24},
-            new TNMCField("lights", FieldType.Float32Array, 128)
+        var schema = new ANDCSchema(DecoderTarget.Gpu,
+            new ANDCField("level", FieldType.Float32) {policy = CompressionPolicy.FixedBudget, bits = 24},
+            new ANDCField("head", FieldType.Float32Array, 128) {policy = CompressionPolicy.FixedBudget, bits = 24},
+            new ANDCField("lights", FieldType.Float32Array, 128)
                 {policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f, model = lights},
-            new TNMCField("tail", FieldType.Float32Array, 128) {policy = CompressionPolicy.FixedBudget, bits = 24});
-        var source = new TNMCFrame(schema);
-        var analyzer = new TNMCAnalyzer(schema);
+            new ANDCField("tail", FieldType.Float32Array, 128) {policy = CompressionPolicy.FixedBudget, bits = 24});
+        var source = new ANDCFrame(schema);
+        var analyzer = new ANDCAnalyzer(schema);
         var levels = Enumerable.Range(0, 128).Select(i => i / 128f).ToArray();
         var lamps = new float[128];
         source.TrySetArray(1, levels);
@@ -100,7 +100,7 @@ public static class RateProbe
         }
         if (analyzer[2].Violations != 0 || analyzer.MaxPacketBytes > 340 || analyzer[2].Blocks(BlockMode.Neural) < 1)
             throw new Exception("Mixed budget mismatch");
-        Debug.Log("TNMC RATE mixed budget " + analyzer);
+        Debug.Log("ANDC RATE mixed budget " + analyzer);
     }
 
     public static void Run()
@@ -110,16 +110,16 @@ public static class RateProbe
         var raw = new byte[1024];
         var dense = new float[128];
         var sparse = new float[128];
-        var schema = new TNMCSchema(
-            new TNMCField("flags", FieldType.BoolArray, switches.Length),
-            new TNMCField("index", FieldType.Int32Array, values.Length),
-            new TNMCField("blob", FieldType.RawBytes, raw.Length),
-            new TNMCField("levels", FieldType.Float32Array, dense.Length)
+        var schema = new ANDCSchema(
+            new ANDCField("flags", FieldType.BoolArray, switches.Length),
+            new ANDCField("index", FieldType.Int32Array, values.Length),
+            new ANDCField("blob", FieldType.RawBytes, raw.Length),
+            new ANDCField("levels", FieldType.Float32Array, dense.Length)
                 { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f },
-            new TNMCField("blend", FieldType.Float32Array, sparse.Length),
-            new TNMCField("text", FieldType.UTF8String, 2048));
-        var test = new TNMCAnalyzer(schema);
-        var source = new TNMCFrame(schema);
+            new ANDCField("blend", FieldType.Float32Array, sparse.Length),
+            new ANDCField("text", FieldType.UTF8String, 2048));
+        var test = new ANDCAnalyzer(schema);
+        var source = new ANDCFrame(schema);
         var random = new System.Random(7);
         string text = string.Concat(Enumerable.Repeat("Light-12 日本 라이브 \uD83D\uDC41\uFE0F;", 40));
         const int iterations = 2048;
@@ -150,10 +150,10 @@ public static class RateProbe
             test.MinSavings > test.Savings || test.MaxSavings < test.Savings) throw new Exception("Faulty rates");
         for (int i = 0; i < schema.Count; i++)
             if (test[i].Violations > 0) throw new Exception("Rate tolerance: " + i);
-        Debug.Log("TNMC RATE " + test);
-        var tiny = new TNMCSchema(new TNMCField("one", FieldType.Bool));
-        var frame = new TNMCFrame(tiny);
-        var measure = new TNMCAnalyzer(tiny);
+        Debug.Log("ANDC RATE " + test);
+        var tiny = new ANDCSchema(new ANDCField("one", FieldType.Bool));
+        var frame = new ANDCFrame(tiny);
+        var measure = new ANDCAnalyzer(tiny);
         frame.TrySet(0, true);
         if (!measure.Measure(frame) || measure.Savings != -20) throw new Exception("Tiny frames must show expansion");
     }

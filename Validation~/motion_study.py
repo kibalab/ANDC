@@ -9,15 +9,15 @@ from torch.nn import functional as F
 
 from entropy import ROOT, packets
 
-sys.path.insert(0, str(ROOT.parent.parent / "Packages/com.kibalab.tnmc/Tools~"))
+sys.path.insert(0, str(ROOT.parent.parent / "Packages/com.kibalab.andc/Tools~"))
 from train import angles, project, read, relative
 
 torch.set_num_threads(4)
 torch.manual_seed(2026)
-MODEL = ROOT.parent / "Assets/Generated/Linear128.tnmc"
+MODEL = ROOT.parent / "Assets/Generated/Linear128.andc"
 DATA = MODEL.read_bytes()
 MAGIC, JOINTS, K = struct.unpack_from("<4sII", DATA)
-assert MAGIC == b"TNM2"
+assert MAGIC == b"AND2"
 BASE = 13 + JOINTS
 WIDTHS = np.frombuffer(DATA, "u1", K // 4, BASE).astype(int)
 WEIGHTS = torch.from_numpy(np.frombuffer(DATA, "<f4", offset=BASE + K // 4).copy())
@@ -29,7 +29,7 @@ EPS = .24975
 
 
 def source(split):
-    ids, q = read(ROOT / (split + ".tnposes"))
+    ids, q = read(ROOT / (split + ".andcposes"))
     assert ids == DATA[12:12+JOINTS]
     return project(q, REST)
 

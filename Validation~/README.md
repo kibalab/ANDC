@@ -1,4 +1,4 @@
-# TNMC validation
+# ANDC validation
 
 This Unity 2022.3.22f1 project loads the package from the adjacent source tree.
 Motion assets, trained weights and build outputs are local only.
@@ -6,14 +6,14 @@ Motion assets, trained weights and build outputs are local only.
 ## Live motion terminal
 
 On Windows, build the validation Player with `BuildProbe.Run` after importing
-the rig, the development animation and `Assets/Generated/Linear128.tnmc`.
+the rig, the development animation and `Assets/Generated/Linear128.andc`.
 From the repository root run:
 
 ```powershell
 python Validation~/stream.py --fps 60
 ```
 
-Use Python 3.10+ and an ANSI terminal of at least 64 columns by 13 rows.
+Use Python 3.10+ and an ANSI terminal of at least 64 columns by 14 rows.
 Space freezes only the display, R resets the counters and Q quits, leaving
 the overall results in the terminal. Use `--seconds 30` to end a run
 automatically. Supported target rates are 30, 60, 90 and 120 Hz.
@@ -55,7 +55,7 @@ function Invoke-Lab($method) {
 Invoke-Lab Fixture.Export
 if (Test-Path "$lab/Assets/Fixtures/Holdout") { Invoke-Lab Fixture.ExportHoldout }
 function Train($name, $options) {
-    python Packages/com.kibalab.tnmc/Tools~/train.py "$lab/Results/train.tnposes" "$lab/Assets/Generated/$name.tnmc" --test "$lab/Results/test.tnposes" @options
+    python Packages/com.kibalab.andc/Tools~/train.py "$lab/Results/train.andcposes" "$lab/Assets/Generated/$name.andc" --test "$lab/Results/test.andcposes" @options
     if ($LASTEXITCODE) { throw "training failed: $name" }
 }
 foreach ($k in 32,64,96,128) {
@@ -70,7 +70,7 @@ foreach ($b in 80,96) {
 Train Multi96 @('--packet-bytes', 96, '--corrections', 4)
 Invoke-Lab Verify.Run
 Invoke-Lab BuildProbe.Run
-& "$lab/Results/Player/TNMC.exe" -batchmode -force-d3d11 -logFile "$lab/Results/player.log" | Out-Null
+& "$lab/Results/Player/ANDC.exe" -batchmode -force-d3d11 -logFile "$lab/Results/player.log" | Out-Null
 if ($LASTEXITCODE) { throw 'player failed' }
 ```
 
@@ -78,7 +78,7 @@ Verify.Run checks CPU packet round trips, sign equivalence, rejection of invalid
 packets, model mismatches, two Animator rigs, disabled receivers and CPU/GPU
 agreement. It compares compact vs padded packets, checks that corrections do
 not increase local errors and rejects invalid, duplicate and truncated records.
-It reads all models in Assets/Generated and uses Results/holdout.tnposes if
+It reads all models in Assets/Generated and uses Results/holdout.andcposes if
 present. Use a fresh output directory when changing rigs or clip sets.
 BuildProbe.Run builds a Windows x64 Mono executable with all generated models.
 The player samples 120 poses per model, applies each to the second rig, checks
@@ -90,7 +90,7 @@ It exits automatically.
 Unity 2022.3.22f1, Windows, Direct3D 11, RTX 4090, i9-13900K. One rig with
 51 local joints plus Hips. Seven dance clips provided 6,770 training poses.
 All variants used 3,000 Adam steps. On the separate 820-pose clip used during
-development, TNM1 at 96 B averaged 2.538 degrees, and TNM2 with one slot at
+development, AND1 at 96 B averaged 2.538 degrees, and AND2 with one slot at
 96 B averaged 0.515 degrees and 93.07 B.
 
 The table uses **seven additional clips, 5,920 poses**. Angles are local
@@ -102,18 +102,18 @@ at training time. The sender used the 1.5 degree threshold.
 
 | Model | Limit (B) | Slots | Mean B | Mean deg | P95 deg | Max deg | Mean reach mm | Max reach mm |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| TNM1 | 96 | 0 | 96.00 | 4.731 | 14.274 | 42.165 | 74.35 | 448.53 |
-| TNM1 | 160 | 0 | 160.00 | 3.507 | 11.802 | 34.587 | 49.28 | 306.80 |
-| TNM2 | 64 | 1 | 64.00 | 3.823 | 9.729 | 40.426 | 75.95 | 551.45 |
-| TNM2 | 80 | 0 | 80.00 | 1.881 | 5.114 | 19.618 | 36.25 | 486.02 |
-| TNM2 | 80 | 1 | 80.00 | 2.179 | 5.935 | 16.009 | 53.82 | 394.43 |
-| TNM2 | 88 | 1 | 87.98 | 1.573 | 4.446 | 16.800 | 28.32 | 315.48 |
-| TNM2 | 96 | 0 | 96.00 | 0.731 | 2.010 | 7.964 | 14.34 | 158.76 |
-| TNM2 | 96 | 1 | 95.05 | 0.912 | 2.553 | 8.118 | 15.98 | 128.97 |
-| TNM2 | 96 | 4 | 95.97 | 1.526 | 4.148 | 12.203 | 25.67 | 210.76 |
-| TNM2 | 112 | 1 | 109.05 | 0.381 | 1.075 | 4.907 | 7.11 | 62.96 |
-| TNM2 | 128 | 1 | 124.09 | 0.142 | 0.398 | 1.586 | 2.81 | 28.64 |
-| TNM2 | 160 | 1 | 156.00 | 0.035 | 0.084 | 0.275 | 0.44 | 4.89 |
+| AND1 | 96 | 0 | 96.00 | 4.731 | 14.274 | 42.165 | 74.35 | 448.53 |
+| AND1 | 160 | 0 | 160.00 | 3.507 | 11.802 | 34.587 | 49.28 | 306.80 |
+| AND2 | 64 | 1 | 64.00 | 3.823 | 9.729 | 40.426 | 75.95 | 551.45 |
+| AND2 | 80 | 0 | 80.00 | 1.881 | 5.114 | 19.618 | 36.25 | 486.02 |
+| AND2 | 80 | 1 | 80.00 | 2.179 | 5.935 | 16.009 | 53.82 | 394.43 |
+| AND2 | 88 | 1 | 87.98 | 1.573 | 4.446 | 16.800 | 28.32 | 315.48 |
+| AND2 | 96 | 0 | 96.00 | 0.731 | 2.010 | 7.964 | 14.34 | 158.76 |
+| AND2 | 96 | 1 | 95.05 | 0.912 | 2.553 | 8.118 | 15.98 | 128.97 |
+| AND2 | 96 | 4 | 95.97 | 1.526 | 4.148 | 12.203 | 25.67 | 210.76 |
+| AND2 | 112 | 1 | 109.05 | 0.381 | 1.075 | 4.907 | 7.11 | 62.96 |
+| AND2 | 128 | 1 | 124.09 | 0.142 | 0.398 | 1.586 | 2.81 | 28.64 |
+| AND2 | 160 | 1 | 156.00 | 0.035 | 0.084 | 0.275 | 0.44 | 4.89 |
 
 At 96 B, one slot improved the same model's worst angle from 10.473 to
 8.118 degrees, with 4,511 corrections across 5,920 packets. But training
@@ -129,7 +129,7 @@ This checks implementation agreement, not fidelity to the input.
 
 For the same 5,920 poses, the raw reference is 52 float32 quaternions and
 one float32 position (844 bytes). Savings = 100 * (1 - compact bytes / raw
-bytes), including the TNMC header but excluding transport and shared weights.
+bytes), including the ANDC header but excluding transport and shared weights.
 The largest savings correspond to the smallest packet. The table reports
 observed sizes, not the possible range of the model. Sending a full padded
 array instead uses the limit on every frame.
@@ -149,7 +149,7 @@ reach frame % counts frames with any hand or foot more than 30 mm off.
 | 128 | 124 / 124.09 / 128 | 85.308 / 85.297 / 84.834 | 0 | 0.0000 | 0.00 | 0.00 |
 | 160 | 156 / 156.00 / 156 | 81.517 / 81.517 / 81.517 | 0 | 0.0000 | 0.00 | 0.00 |
 
-The `TNMC size` and `TNMC exceed` log lines include totals, minimum and
+The `ANDC size` and `ANDC exceed` log lines include totals, minimum and
 maximum simultaneous hits and rates at 1, 3, 5 degrees and 10, 30, 50 mm.
 These are strict thresholds for reconstruction error, not packet loss or
 perceptual guarantees. For example, at 128 B no joint exceeded 3 degrees,
@@ -165,8 +165,8 @@ not an end-to-end frame time or a cross-platform performance guarantee.
 
 | Model | Limit | Slots | Capture + encode | Decode + apply |
 | --- | ---: | ---: | ---: | ---: |
-| TNM1 | 96 B | 0 | 21.05 | 31.11 |
-| TNM2 | 80 B | 1 | 68.04 | 39.93 |
-| TNM2 | 96 B | 0 | 29.21 | 41.84 |
-| TNM2 | 96 B | 1 | 69.41 | 41.45 |
-| TNM2 | 128 B | 1 | 69.36 | 41.59 |
+| AND1 | 96 B | 0 | 21.05 | 31.11 |
+| AND2 | 80 B | 1 | 68.04 | 39.93 |
+| AND2 | 96 B | 0 | 29.21 | 41.84 |
+| AND2 | 96 B | 1 | 69.41 | 41.45 |
+| AND2 | 128 B | 1 | 69.36 | 41.59 |

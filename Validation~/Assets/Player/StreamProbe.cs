@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -16,7 +16,7 @@ public sealed class StreamProbe : MonoBehaviour
         public readonly Transform Hips;
         public readonly Transform[] Joints;
 
-        public Rig(Animator animator, TNMCModel model)
+        public Rig(Animator animator, ANDCModel model)
         {
             animator.Rebind();
             Joints = new Transform[model.JointCount];
@@ -34,13 +34,13 @@ public sealed class StreamProbe : MonoBehaviour
     private AnimationClipPlayable _motion;
     private float _duration;
     private Rig _source, _target;
-    private TNMCStream _tx, _rx;
-    private TNMCFrame _input, _output;
+    private ANDCStream _tx, _rx;
+    private ANDCFrame _input, _output;
     private Quaternion[] _pose;
     private byte[] _packet;
     private int _frames;
 
-    public void Begin(TNMCModel model, GameObject prefab, AnimationClip clip, int port, int fps)
+    public void Begin(ANDCModel model, GameObject prefab, AnimationClip clip, int port, int fps)
     {
         if (!model || !clip || clip.length <= 0) throw new InvalidDataException("Missing Linear128 or motion clip");
         QualitySettings.vSyncCount = 0;
@@ -58,13 +58,13 @@ public sealed class StreamProbe : MonoBehaviour
         _motion.SetApplyFootIK(false);
         AnimationPlayableOutput.Create(_graph, "Source", src).SetSourcePlayable(_motion);
         _graph.Play();
-        var schema = TNMCSchema.BoundedPose(model.VectorModel);
+        var schema = ANDCSchema.BoundedPose(model.VectorModel);
         _pose = new Quaternion[model.JointCount];
         _packet = new byte[schema.MaxPacketSize];
-        _tx = new TNMCStream(schema);
-        _rx = new TNMCStream(schema);
-        _input = new TNMCFrame(schema);
-        _output = new TNMCFrame(schema);
+        _tx = new ANDCStream(schema);
+        _rx = new ANDCStream(schema);
+        _input = new ANDCFrame(schema);
+        _output = new ANDCFrame(schema);
         _writer = new BinaryWriter(_sample);
         for (int i = 0; i < 24; i++) Measure(0);
         _client = new TcpClient { NoDelay = true, SendTimeout = 2000 };
@@ -150,6 +150,6 @@ public sealed class StreamProbe : MonoBehaviour
         if (_graph.IsValid()) _graph.Destroy();
         _client?.Dispose();
         _writer?.Dispose();
-        Debug.Log("TNMC stream closed: " + _frames + " frames");
+        Debug.Log("ANDC stream closed: " + _frames + " frames");
     }
 }

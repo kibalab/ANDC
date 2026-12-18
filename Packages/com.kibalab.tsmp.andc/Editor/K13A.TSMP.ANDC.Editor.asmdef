@@ -1,0 +1,26 @@
+{
+  "name": "K13A.TSMP.ANDC.Editor",
+  "rootNamespace": "K13A.TSMP.ANDC.Editor",
+  "references": [
+    "K13A.TSMP.ANDC",
+    "K13A.ANDC",
+    "K13A.TSMP.Core",
+    "K13A.TSMP.Core.Editor",
+    "UdonSharp.Runtime",
+    "UdonSharp.Editor",
+    "VRC.Udon",
+    "VRC.SDKBase",
+    "VRC.SDKBase.Editor",
+    "VRC.Udon.Serialization.OdinSerializer"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.vrchat.worlds",
+      "expression": "3.9.0",
+      "define": "UDONSHARP"
+    }
+  ]
+}

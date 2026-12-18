@@ -1,9 +1,9 @@
 {
-  "name": "TNMC.Validation",
+  "name": "ANDC.Validation",
   "references": [
-    "K13A.TNMC",
-    "K13A.TNMC.Editor",
-    "TNMC.PlayerProbe"
+    "K13A.ANDC",
+    "K13A.ANDC.Editor",
+    "ANDC.PlayerProbe"
   ],
   "includePlatforms": [
     "Editor"

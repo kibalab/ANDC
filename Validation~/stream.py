@@ -12,7 +12,7 @@ import sys
 import zlib
 
 ROOT = Path(__file__).resolve().parent
-PLAYER = ROOT / "Results/Player/TNMC.exe"
+PLAYER = ROOT / "Results/Player/ANDC.exe"
 HEADER = struct.Struct("<idffffii?")
 ESC = "\x1b["
 BOLD, DIM = "1", "90"
@@ -115,7 +115,8 @@ def report(stats, total, state, color):
     decoded = style(f"{accepted:,}/{attempts:,}", GREEN if accepted == attempts else PINK)
     bad = style(f"{total.violations:,} over 0.25°", PINK if total.violations else DIM)
     return [
-        style("TNMC3 benchmark") + f"   Linear128   52 joints   {fps:.1f} fps   " + style(state, DIM),
+        style("&C  Adaptive Neural Data Compression"),
+        f"    Linear128   52 joints   {fps:.1f} fps   " + style(state, DIM),
         "",
         style(f"{'Method':<10}{'Mean':>12}{'StdDev':>12}{'Min':>12}{'Max':>12}"),
         timing("Encode", stats.encode),
@@ -165,7 +166,7 @@ def run(pipe, duration, live):
             return
         width, height = shutil.get_terminal_size()
         if (width < 64 or height < len(lines) + 2) and stats is not total:
-            lines = [f"TNMC3   {total.decode.count:,} decoded   {state}"]
+            lines = [f"ANDC   {total.decode.count:,} decoded   {state}"]
         move = f"{ESC}{rows}A" if rows else "\n"
         body = "".join(f"\r{ESC}2K  {line}\n" for line in lines)
         print(move + body, end="", flush=True)
@@ -205,7 +206,7 @@ def run(pipe, duration, live):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Live TNMC3 Unity motion loopback")
+    parser = argparse.ArgumentParser(description="Live ANDC Unity motion loopback")
     parser.add_argument("--fps", type=int, choices=(30, 60, 90, 120), default=60)
     parser.add_argument("--seconds", type=int, default=0, help="Stop after N seconds; default: until Q")
     parser.add_argument("--live", action="store_true", help="Keep live ANSI updates when piping output")
@@ -218,7 +219,7 @@ def main():
         server.settimeout(20)
         log = ROOT / "Results" / "stream.log"
         cmd = [str(PLAYER), "-batchmode", "-force-d3d11", "-logFile", str(log),
-               "-tnmcStream", str(server.getsockname()[1]), str(args.fps)]
+               "-andcStream", str(server.getsockname()[1]), str(args.fps)]
         proc = subprocess.Popen(cmd, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             conn, _ = server.accept()

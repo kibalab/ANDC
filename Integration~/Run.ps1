@@ -19,14 +19,14 @@ function Test-Lab($name, $test, $expected, $quit = $false) {
     $process = Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList $options -PassThru
     $process.WaitForExit()
     $messages = Get-Content -LiteralPath $log
-    $messages | Select-String '^TNMC (BRIDGE|VM|BUILD)'
-    if ($name -eq 'Worlds' -and !($messages -match '^TNMC VM sample PASS')) { throw "Cue verification failed: $log" }
+    $messages | Select-String '^ANDC (BRIDGE|VM|BUILD)'
+    if ($name -eq 'Worlds' -and !($messages -match '^ANDC VM sample PASS')) { throw "Cue verification failed: $log" }
     if ($process.ExitCode -ne 0 -or !($messages -match $expected) -or
         ($messages -match 'does not exist any longer|^Field for .*does not exist|^Shader error|^Exception:')) {
         throw "Failed $test. See $log"
     }
 }
-Test-Lab Native 'BridgeProbe.Run' '^TNMC BRIDGE PASS frames=180 '
-Test-Lab Native 'BridgeProbe.Build' '^TNMC BUILD PASS ' $true
-Test-Lab Native Player '^TNMC BRIDGE PASS frames=180 '
-if ($Worlds) { Test-Lab Worlds 'VmProbe.Run' '^TNMC VM PASS ' }
+Test-Lab Native 'BridgeProbe.Run' '^ANDC BRIDGE PASS frames=180 '
+Test-Lab Native 'BridgeProbe.Build' '^ANDC BUILD PASS ' $true
+Test-Lab Native Player '^ANDC BRIDGE PASS frames=180 '
+if ($Worlds) { Test-Lab Worlds 'VmProbe.Run' '^ANDC VM PASS ' }

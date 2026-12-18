@@ -1,0 +1,10 @@
+{
+  "name": "K13A.ANDC.Editor",
+  "rootNamespace": "K13A.ANDC.Editor",
+  "references": [
+    "K13A.ANDC"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ]
+}

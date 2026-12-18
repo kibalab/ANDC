@@ -2,7 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
-using K13A.TNMC;
+using K13A.ANDC;
 using Vector = System.Numerics.Vector<float>;
 using Debug = UnityEngine.Debug;
 
@@ -10,8 +10,8 @@ internal static class KernelProbe
 {
     public static void Run(string root)
     {
-        using var file = new BinaryReader(File.OpenRead(Path.Combine(root, "../Assets/Generated/Linear128.tnmc")));
-        if (file.ReadUInt32() != 0x324d4e54) throw new InvalidDataException();
+        using var file = new BinaryReader(File.OpenRead(Path.Combine(root, "../Assets/Generated/Linear128.andc")));
+        if (file.ReadUInt32() != 0x32444e41) throw new InvalidDataException();
         int n = file.ReadInt32(), k = file.ReadInt32();
         file.BaseStream.Position += n + 1 + k / 4 + n * 16;
         Bench(file, k, 3 * n, 3 * n);
@@ -22,7 +22,7 @@ internal static class KernelProbe
     {
         var weights = new float[(stored + 1) * rows];
         for (int i = 0; i < weights.Length; i++) weights[i] = file.ReadSingle();
-        var layer = typeof(TNMCStream).Assembly.GetType("K13A.TNMC.DenseLayer");
+        var layer = typeof(ANDCStream).Assembly.GetType("K13A.ANDC.DenseLayer");
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var instance = Activator.CreateInstance(layer, flags, null, new object[] { weights, rows, cols }, null);
         var dense = (Action<float[], float[]>)layer.GetMethod("Run", flags)
@@ -83,7 +83,7 @@ internal static class KernelProbe
             Array.Sort(samples);
             float peak = 0;
             for (int i = 0; i < rows; i++) peak = Math.Max(peak, Math.Abs(reference[i] - output[i]));
-            Debug.Log($"TNMC KERNEL {rows}x{cols} {name} us={samples[1024] * 1e6 / Stopwatch.Frequency:F2} delta={peak:E3}");
+            Debug.Log($"ANDC KERNEL {rows}x{cols} {name} us={samples[1024] * 1e6 / Stopwatch.Frequency:F2} delta={peak:E3}");
         }
         Time("packed", () => dense(input, output));
         Time("vector-" + System.Numerics.Vector.IsHardwareAccelerated, Simd);

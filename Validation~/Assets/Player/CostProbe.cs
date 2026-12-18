@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Debug = UnityEngine.Debug;
@@ -13,13 +13,13 @@ public static class CostProbe
     private const int SampleCount = 2048;
     private const int Rows = 256;
 
-    public static void Run(TNMCModel[] models, string results)
+    public static void Run(ANDCModel[] models, string results)
     {
         KernelProbe.Run(results);
         var linear = models.Single(m => m.name == "Linear128");
         foreach (string split in new[] { "train", "holdout", "challenge" }) Export(linear, split, results);
-        using var file = new BinaryReader(File.OpenRead(Path.Combine(results, "holdout.tnposes")));
-        if (file.ReadUInt32() != 0x31504e54) throw new InvalidDataException("Expected TNP1");
+        using var file = new BinaryReader(File.OpenRead(Path.Combine(results, "holdout.andcposes")));
+        if (file.ReadUInt32() != 0x50444e41) throw new InvalidDataException("Expected ANDP");
         byte[] ids = file.ReadBytes(file.ReadInt32());
         byte[] data = file.ReadBytes((int)(file.BaseStream.Length - file.BaseStream.Position));
         var source = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan());
@@ -38,12 +38,12 @@ public static class CostProbe
         }
     }
 
-    private static void Export(TNMCModel model, string split, string results)
+    private static void Export(ANDCModel model, string split, string results)
     {
         var poses = PoseBench.Read(results, split, model);
-        var schema = TNMCSchema.BoundedPose(model.VectorModel);
-        var tx = new TNMCStream(schema);
-        var frame = new TNMCFrame(schema);
+        var schema = ANDCSchema.BoundedPose(model.VectorModel);
+        var tx = new ANDCStream(schema);
+        var frame = new ANDCFrame(schema);
         var packet = new byte[schema.MaxPacketSize];
         using var file = new BinaryWriter(File.Create(Path.Combine(results, split + ".packets")));
         frame.TrySet(0, Vector3.zero);
@@ -57,14 +57,14 @@ public static class CostProbe
         }
     }
 
-    private static void Measure(TNMCModel model, ReadOnlySpan<Quaternion> poses, string results, string variant = "")
+    private static void Measure(ANDCModel model, ReadOnlySpan<Quaternion> poses, string results, string variant = "")
     {
-        var schema = variant.Length == 0 ? TNMCSchema.CompactPose(model.VectorModel, model.MaxCorrections)
-            : TNMCSchema.BoundedPose(model.VectorModel);
-        var codec = new TNMCStream(schema);
-        var legacy = new TNMCCodec(model);
-        var frame = new TNMCFrame(schema);
-        var read = new TNMCFrame(schema);
+        var schema = variant.Length == 0 ? ANDCSchema.CompactPose(model.VectorModel, model.MaxCorrections)
+            : ANDCSchema.BoundedPose(model.VectorModel);
+        var codec = new ANDCStream(schema);
+        var legacy = new ANDCCodec(model);
+        var frame = new ANDCFrame(schema);
+        var read = new ANDCFrame(schema);
         var baseline = new byte[model.PacketSize];
         var bytes = new byte[(schema.MaxPacketSize + 3) & ~3];
         var input = new Quaternion[model.JointCount];
@@ -73,7 +73,7 @@ public static class CostProbe
         for (int i = 0; i < 4; i++) timings[i] = new long[SampleCount];
         long gc = 0;
         using var writer = new BinaryWriter(File.Create(Path.Combine(results, variant + model.name + ".gpu")));
-        Texture2D layout = TNMCShaderLayout.Create(schema);
+        Texture2D layout = ANDCShaderLayout.Create(schema);
         var request = AsyncGPUReadback.Request(layout, 0);
         request.WaitForCompletion();
         if (request.hasError) throw new Exception("Schema readback");
@@ -122,7 +122,7 @@ public static class CostProbe
             writer.Write(MemoryMarshal.AsBytes(output.AsSpan()));
         }
         if (gc != 0) throw new Exception("Codec allocated " + gc);
-        string result = "TNMC COST " + variant + model.name;
+        string result = "ANDC COST " + variant + model.name;
         foreach (long[] series in timings)
         {
             Array.Sort(series);

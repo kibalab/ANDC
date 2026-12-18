@@ -25,15 +25,15 @@ function Add-Lab($name, $withSdk) {
     }
     Copy-Item "$root/Validation~/ProjectSettings/ProjectVersion.txt" "$project/ProjectSettings/"
     Copy-Item "$PSScriptRoot/$name/*" -Destination "$project/Assets" -Recurse -Force
-    Copy-Item "$root/Packages/com.kibalab.tsmp.tnmc/Samples~/Cue/TNMCCue.cs" "$project/Assets/"
+    Copy-Item "$root/Packages/com.kibalab.tsmp.andc/Samples~/Cue/ANDCCue.cs" "$project/Assets/"
     if (!$withSdk) {
-        Copy-Item "$root/Packages/com.kibalab.tnmc/Samples~/Data/TNMCDataLoopback.cs" "$project/Assets/"
+        Copy-Item "$root/Packages/com.kibalab.andc/Samples~/Data/ANDCDataLoopback.cs" "$project/Assets/"
     }
     $packages = [ordered]@{
         'com.kibalab.tsmp.core' = 'file:../../Packages/com.kibalab.tsmp.core'
         'com.kibalab.tsmp.codec.luma4' = 'file:../../Packages/com.kibalab.tsmp.codec.luma4'
-        'com.kibalab.tnmc' = 'file:../../../../Packages/com.kibalab.tnmc'
-        'com.kibalab.tsmp.tnmc' = 'file:../../../../Packages/com.kibalab.tsmp.tnmc'
+        'com.kibalab.andc' = 'file:../../../../Packages/com.kibalab.andc'
+        'com.kibalab.tsmp.andc' = 'file:../../../../Packages/com.kibalab.tsmp.andc'
         'com.unity.textmeshpro' = '3.0.6'
         'com.unity.timeline' = '1.7.6'
         'com.unity.ugui' = '1.0.0'

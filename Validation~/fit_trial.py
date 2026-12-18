@@ -36,9 +36,9 @@ def fit(x, units):
         optimizer.step()
     print("width", units, "R/D/E/C proxy", *[round(float(v), 6) for v in (rate.detach(), distortion.detach(), excess.detach(), cost)])
     assert torch.isfinite(enc).all() and torch.isfinite(dec).all()
-    path = MODEL.with_name(f"Trial{units}.tnmc")
+    path = MODEL.with_name(f"Trial{units}.andc")
     with path.open("wb") as f:
-        f.write(struct.pack("<4sII", b"TNM2", JOINTS, units))
+        f.write(struct.pack("<4sII", b"AND2", JOINTS, units))
         f.write(DATA[12:13+JOINTS+units//4])
         for values in (REST, enc, F.pad(dec, (0, units))):
             f.write(values.detach().numpy().astype(np.dtype("<f4")).tobytes())

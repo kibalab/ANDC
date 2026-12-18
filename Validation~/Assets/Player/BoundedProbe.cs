@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 
 public static class BoundedProbe
@@ -21,7 +21,7 @@ public static class BoundedProbe
         BitConverter.GetBytes(~crc).CopyTo(packet, n - 4);
     }
 
-    public static void Limits(TNMCModel model, string root)
+    public static void Limits(ANDCModel model, string root)
     {
         foreach (string split in new[] { "holdout", "challenge", "blind" })
         {
@@ -29,11 +29,11 @@ public static class BoundedProbe
             int count = data.Length / model.JointCount;
             foreach (float tolerance in new[] { .25f, .10f })
             {
-                var schema = TNMCSchema.BoundedPose(model.VectorModel, tolerance);
-                var source = new TNMCFrame(schema);
-                var destination = new TNMCFrame(schema);
-                var tx = new TNMCStream(schema);
-                var rx = new TNMCStream(schema);
+                var schema = ANDCSchema.BoundedPose(model.VectorModel, tolerance);
+                var source = new ANDCFrame(schema);
+                var destination = new ANDCFrame(schema);
+                var tx = new ANDCStream(schema);
+                var rx = new ANDCStream(schema);
                 var packet = new byte[schema.MaxPacketSize];
                 int sum = 0, fit = 0, adaptive = 0, largest = 0;
                 float peak = 0;
@@ -72,26 +72,26 @@ public static class BoundedProbe
                     }
                 }
                 Check(fit >= adaptive);
-                Debug.Log($"TNMC HYBRID {split} tolerance={tolerance} frames={count} mean={sum/(double)count:F3} max={largest} peak={peak:F6} adaptive128={adaptive} fit128={fit}");
+                Debug.Log($"ANDC HYBRID {split} tolerance={tolerance} frames={count} mean={sum/(double)count:F3} max={largest} peak={peak:F6} adaptive128={adaptive} fit128={fit}");
             }
         }
     }
 
-    public static void Run(TNMCVectorModel model, Quaternion[] pose)
+    public static void Run(ANDCVectorModel model, Quaternion[] pose)
     {
-        var schema = TNMCSchema.BoundedPose(model);
-        var writer = new TNMCStream(schema) { Search = PoseSearch.Standard };
-        var reader = new TNMCStream(schema);
-        var src = new TNMCFrame(schema);
-        var dst = new TNMCFrame(schema);
+        var schema = ANDCSchema.BoundedPose(model);
+        var writer = new ANDCStream(schema) { Search = PoseSearch.Standard };
+        var reader = new ANDCStream(schema);
+        var src = new ANDCFrame(schema);
+        var dst = new ANDCFrame(schema);
         var packet = new byte[schema.MaxPacketSize];
         Check(src.TrySet(0, Vector3.one) && src.TrySet(1, Quaternion.identity) && src.TrySetArray(2, pose));
         Check(writer.TryEncode(src, packet, out int n));
         Check(reader.TryDecode(packet, n, dst));
         var snapshot = dst.Bytes(2).ToArray();
         for (int length = 0; length < n; length++) Check(!reader.TryDecode(packet, length, dst));
-        var v1 = TNMCSchema.CompactPose(model);
-        Check(!new TNMCStream(v1).TryDecode(packet, n, new TNMCFrame(v1)));
+        var v1 = ANDCSchema.CompactPose(model);
+        Check(!new ANDCStream(v1).TryDecode(packet, n, new ANDCFrame(v1)));
         var shifted = new byte[n + 9];
         Check(writer.TryEncode(src, shifted, 9, n, out int size) && n == size);
         Check(reader.TryDecode(shifted, 9, n, dst));
@@ -140,13 +140,13 @@ public static class BoundedProbe
         Check(src.TrySetArray(2, bad) && !writer.TryEncode(src, packet, out _));
         Check(src.TrySetArray(2, pose) && src.TrySet(0, new Vector3(float.NaN, 0, 0)));
         Check(!writer.TryEncode(src, packet, out _));
-        var fixedField = new TNMCField("level", FieldType.Float32) { policy = CompressionPolicy.ErrorBounded };
-        var raw = TNMCSchema.BoundedCompact(DecoderTarget.Cpu, fixedField, schema[2]);
-        var codec = new TNMCStream(raw);
-        var frame = new TNMCFrame(raw);
+        var fixedField = new ANDCField("level", FieldType.Float32) { policy = CompressionPolicy.ErrorBounded };
+        var raw = ANDCSchema.BoundedCompact(DecoderTarget.Cpu, fixedField, schema[2]);
+        var codec = new ANDCStream(raw);
+        var frame = new ANDCFrame(raw);
         Check(frame.TrySet(0, 5f) && frame.TrySetArray(1, pose));
         Check(codec.TryEncode(frame, packet, out size) && size == raw.MaxPacketSize && packet[8] == 24);
         Check(codec.TryDecode(packet, size, frame) && frame.TryGet(0, out float level) && level == 5f);
-        Debug.Log("TNMC HYBRID bounded packet checks PASS");
+        Debug.Log("ANDC HYBRID bounded packet checks PASS");
     }
 }

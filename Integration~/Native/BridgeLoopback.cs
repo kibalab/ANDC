@@ -1,8 +1,8 @@
 using System;
 using System.Linq;
-using K13A.TNMC;
+using K13A.ANDC;
 using K13A.TSMP;
-using K13A.TSMP.TNMC;
+using K13A.TSMP.ANDC;
 using K13A.TSMP.Udon;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -14,9 +14,9 @@ public sealed class BridgeLoopback : MonoBehaviour
     public Shader shader;
     private TSMPEncoder _encoder;
     private TSMPDecoder _decoder;
-    private TSMPNetworkTNMC _source, _target;
-    private TNMCStream _codec;
-    private TNMCFrame _send, _read;
+    private TSMPNetworkANDC _source, _target;
+    private ANDCStream _codec;
+    private ANDCFrame _send, _read;
     private Material _readback;
     private RenderTexture _rt;
     private double _deadline;
@@ -25,11 +25,15 @@ public sealed class BridgeLoopback : MonoBehaviour
 
     private static void VerifyWireValues()
     {
-        var schema = new TNMCSchema(DecoderTarget.Portable, Enumerable.Range(1, 15)
-            .Select(i => new TNMCField("field" + i, (FieldType)i, 128)).ToArray());
-        var frame = new TNMCFrame(schema);
-        var decoded = new TNMCFrame(schema);
-        var stream = new TNMCStream(schema);
+        var bindings = TransSyncMetadata.GetOrCreate(null, typeof(TSMPNetworkANDC)).Fields;
+        if (bindings.Single(TransSyncMetadata.CanSend).Sync.Key != "andc.data" ||
+            bindings.Single(TransSyncMetadata.CanReceive).Sync.Key != "andc.data")
+            throw new Exception("Unexpected ANDC field key");
+        var schema = new ANDCSchema(DecoderTarget.Portable, Enumerable.Range(1, 15)
+            .Select(i => new ANDCField("field" + i, (FieldType)i, 128)).ToArray());
+        var frame = new ANDCFrame(schema);
+        var decoded = new ANDCFrame(schema);
+        var stream = new ANDCStream(schema);
         var text = "a\uD83D\uDC41\uFE0F\uD55C\u65E5";
         var v = new Vector3(-2.125f, 8.75f, 17);
         var q = Quaternion.Euler(15, 12, -43);
@@ -48,12 +52,14 @@ public sealed class BridgeLoopback : MonoBehaviour
         }
         if (!stream.TryEncode(frame, packet, out int size) || !stream.TryDecode(packet, size, decoded))
             throw new Exception("Wire packet failed");
+        if (System.Text.Encoding.ASCII.GetString(packet, 0, 4) != "ANDC")
+            throw new Exception("Unexpected ANDC packet signature");
         for (int i = 0; i < schema.Count; i++)
             if (!frame.Bytes(i).SequenceEqual(decoded.Bytes(i))) throw new Exception("Changed bytes " + i);
         if (decoded.GetString(6) != text || !decoded.GetStrings(14).SequenceEqual((string[])values[14]) ||
             !decoded.TryGet(4, out Vector3 pos) || pos != v || !decoded.TryGetArray<Quaternion>(13, out var rotations)
             || rotations[0] != q) throw new Exception("Value mismatch");
-        Debug.Log("TNMC BRIDGE TSMP wire types=15 packet=" + size);
+        Debug.Log("ANDC BRIDGE TSMP wire types=15 packet=" + size);
     }
 
     private void Prepare()
@@ -74,14 +80,14 @@ public sealed class BridgeLoopback : MonoBehaviour
         setup.blockSize = 8;
         setup.encoderOutput = new RenderTexture(640, 360, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
         setup.payloadByteTexture = new RenderTexture(1024, 1, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
-        _source = new GameObject("sender").AddComponent<TSMPNetworkTNMC>();
-        _target = new GameObject("receiver").AddComponent<TSMPNetworkTNMC>();
+        _source = new GameObject("sender").AddComponent<TSMPNetworkANDC>();
+        _target = new GameObject("receiver").AddComponent<TSMPNetworkANDC>();
         _source.receive = false;
         _target.transmit = false;
-        var tiny = TNMCSchema.Compact(DecoderTarget.Gpu, 0, new TNMCField("index", FieldType.Int32));
-        var write = new TNMCFrame(tiny);
-        var read = new TNMCFrame(tiny);
-        var codec = new TNMCStream(tiny);
+        var tiny = ANDCSchema.Compact(DecoderTarget.Gpu, 0, new ANDCField("index", FieldType.Int32));
+        var write = new ANDCFrame(tiny);
+        var read = new ANDCFrame(tiny);
+        var codec = new ANDCStream(tiny);
         _target.SetCompactEnvelope(tiny);
         write.TrySet(0, -123);
         if (!_source.TryPublish(codec, write, 16)) throw new Exception("Compact send failed");
@@ -91,7 +97,7 @@ public sealed class BridgeLoopback : MonoBehaviour
             !read.TryGet(0, out int index) || index != -123) throw new Exception("Compact read failed");
         _target.SetCompactEnvelope(null);
         _target.ResetReceiveState();
-        Debug.Log("TNMC BRIDGE compact PASS");
+        Debug.Log("ANDC BRIDGE compact PASS");
         go.SetActive(true);
         setup.ApplyNow();
         _encoder.autoEncode = false;
@@ -101,15 +107,15 @@ public sealed class BridgeLoopback : MonoBehaviour
         _decoder.shaderChannelMaterial = Resources.Load<Material>("TSMPShaderChannel");
         _encoder.luma4EncodeMaterial = Resources.Load<Material>("TSMPEncodeLuma4");
         _decoder.shaderChannel = ShaderReceiveChannel.Channel0;
-        var field = TransSyncMetadata.GetOrCreate(null, typeof(TSMPNetworkTNMC)).Fields.Single(TransSyncMetadata.CanReceive);
-        var schema = new TNMCSchema(DecoderTarget.Gpu,
-            new TNMCField("frame", FieldType.Int32), new TNMCField("cue", FieldType.UTF8String, 60),
-            new TNMCField("bands", FieldType.Float32Array, 32) { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f });
-        _codec = new TNMCStream(schema);
-        _send = new TNMCFrame(schema);
-        _read = new TNMCFrame(schema);
+        var field = TransSyncMetadata.GetOrCreate(null, typeof(TSMPNetworkANDC)).Fields.Single(TransSyncMetadata.CanReceive);
+        var schema = new ANDCSchema(DecoderTarget.Gpu,
+            new ANDCField("frame", FieldType.Int32), new ANDCField("cue", FieldType.UTF8String, 60),
+            new ANDCField("bands", FieldType.Float32Array, 32) { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f });
+        _codec = new ANDCStream(schema);
+        _send = new ANDCFrame(schema);
+        _read = new ANDCFrame(schema);
         _readback = new Material(shader);
-        _readback.SetTexture("_TNMCSchema", TNMCShaderLayout.Create(schema));
+        _readback.SetTexture("_ANDCSchema", ANDCShaderLayout.Create(schema));
         _readback.SetInteger("_Hash", unchecked((int)field.VariableHash));
         _rt = new RenderTexture(32, 1, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
     }
@@ -119,7 +125,7 @@ public sealed class BridgeLoopback : MonoBehaviour
         _source.networkId = 17;
         _encoder.networkBehaviours = new TSMPNetworkBehaviour[] { _source };
         _encoder.bindingTargets = Array.Empty<Component>();
-        var field = TransSyncMetadata.GetOrCreate(null, typeof(TSMPNetworkTNMC)).Fields.Single(TransSyncMetadata.CanReceive);
+        var field = TransSyncMetadata.GetOrCreate(null, typeof(TSMPNetworkANDC)).Fields.Single(TransSyncMetadata.CanReceive);
         _decoder.bindingTargets = new Component[] { _target };
         _decoder.bindingNetworkIds = new ushort[] { 17 };
         _decoder.bindingVariableHashes = new[] { field.VariableHash };
@@ -177,7 +183,7 @@ public sealed class BridgeLoopback : MonoBehaviour
                     throw new Exception($"Atlas mismatch {pixels[i]} vs {bands[i]} {_decoder.lastError}");
             _step = 1;
             if (++_index < 180) return;
-            Debug.Log($"TNMC BRIDGE PASS frames={_target.receivedPackets} packet={_source.outgoing.Length} payload={_encoder.payloadBytes}");
+            Debug.Log($"ANDC BRIDGE PASS frames={_target.receivedPackets} packet={_source.outgoing.Length} payload={_encoder.payloadBytes}");
             Exit(0);
         }
         catch (Exception ex)

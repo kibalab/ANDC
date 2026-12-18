@@ -1,20 +1,20 @@
 using System;
 using System.Linq;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 public static class GpuProbe
 {
-    public static void Verify() => Run(Shader.Find("TNMC/Read Field"));
+    public static void Verify() => Run(Shader.Find("ANDC/Read Field"));
 
     public static void Run(Shader shader)
     {
         if (!shader || !shader.isSupported) throw new Exception("Unsupported GPU reader");
         foreach (var target in new[] { DecoderTarget.Gpu, DecoderTarget.Portable })
         {
-            var fields = Enumerable.Range(1, 15).Select(i => new TNMCField("k" + i, (FieldType)i, 256)).ToArray();
+            var fields = Enumerable.Range(1, 15).Select(i => new ANDCField("k" + i, (FieldType)i, 256)).ToArray();
             for (int i = 2; i <= 5; i++)
             {
                 var f = fields[i];
@@ -23,21 +23,21 @@ public static class GpuProbe
                 f.maximum = 2;
                 f.tolerance = i == 5 ? 0.3f : 0.002f;
                 fields[i] = f;
-                fields[i + 8] = new TNMCField(f.key + "a", f.type + 8, 256)
+                fields[i + 8] = new ANDCField(f.key + "a", f.type + 8, 256)
                 {
                     policy = f.policy, minimum = f.minimum, maximum = f.maximum, tolerance = f.tolerance
                 };
             }
-            var schema = new TNMCSchema(target, fields);
-            var src = new TNMCFrame(schema);
-            var dst = new TNMCFrame(schema);
-            var codec = new TNMCStream(schema);
+            var schema = new ANDCSchema(target, fields);
+            var src = new ANDCFrame(schema);
+            var dst = new ANDCFrame(schema);
+            var codec = new ANDCStream(schema);
             var material = new Material(shader);
-            var layout = TNMCShaderLayout.Create(schema);
-            material.SetTexture("_TNMCSchema", layout);
+            var layout = ANDCShaderLayout.Create(schema);
+            material.SetTexture("_ANDCSchema", layout);
             var bytes = new byte[(schema.MaxPacketSize + 3) & ~3];
             var tex = new Texture2D(bytes.Length / 4, 1, TextureFormat.RGBA32, false, true);
-            material.SetTexture("_TNMCPacket", tex);
+            material.SetTexture("_ANDCPacket", tex);
             var rt = RenderTexture.GetTemporary(256, 1, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
             Vector4[] Read(int field)
             {
@@ -45,7 +45,7 @@ public static class GpuProbe
                 Graphics.Blit(null, rt, material);
                 var request = AsyncGPUReadback.Request(rt, 0);
                 request.WaitForCompletion();
-                if (request.hasError) throw new Exception("TNMC GPU readback");
+                if (request.hasError) throw new Exception("ANDC GPU readback");
                 return request.GetData<Vector4>().ToArray();
             }
             var indices = Enumerable.Range(0, 97);
@@ -81,7 +81,7 @@ public static class GpuProbe
                     src.TrySetArray(11, indices.Select(i => new Vector2(Mathf.Sin(i), Mathf.Cos(i))).ToArray());
                 }
                 if (!codec.TryEncode(src, bytes, out int size) || !codec.TryDecode(bytes, size, dst))
-                    throw new Exception("TNMC GPU packet");
+                    throw new Exception("ANDC GPU packet");
                 tex.LoadRawTextureData(bytes);
                 tex.Apply(false);
                 if (Read(-1)[0].x != 1) throw new Exception("GPU CRC");
@@ -118,7 +118,7 @@ public static class GpuProbe
             Object.DestroyImmediate(layout);
             Object.DestroyImmediate(tex);
             Object.DestroyImmediate(material);
-            Debug.Log($"TNMC GPU PASS target={target} elements={samples}");
+            Debug.Log($"ANDC GPU PASS target={target} elements={samples}");
         }
     }
 }

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Animations;
@@ -105,26 +105,26 @@ public static class ComparePose
                     Compare(name, rig, output, linear);
         }
         finally { Object.DestroyImmediate(instance); }
-        Debug.Log("TNMC POSE complete");
+        Debug.Log("ANDC POSE complete");
     }
 
     private static void Compare(string name, Animator rig, StreamWriter output, bool linear)
     {
-        var model = AssetDatabase.LoadAssetAtPath<TNMCModel>("Assets/Generated/" + name + ".tnmc");
-        var candidate = linear ? AssetDatabase.LoadAssetAtPath<TNMCModel>(
-            "Assets/Generated/" + name.Replace("Adaptive", "Linear") + ".tnmc") : model;
+        var model = AssetDatabase.LoadAssetAtPath<ANDCModel>("Assets/Generated/" + name + ".andc");
+        var candidate = linear ? AssetDatabase.LoadAssetAtPath<ANDCModel>(
+            "Assets/Generated/" + name.Replace("Adaptive", "Linear") + ".andc") : model;
         if (candidate.JointCount != model.JointCount || candidate.PacketSize != model.PacketSize ||
             candidate.MaxCorrections != model.MaxCorrections) throw new InvalidDataException("Model mismatch");
         for (int i = 0; i < model.JointCount; i++)
             if (candidate.Joint(i) != model.Joint(i)) throw new InvalidDataException("Bone mismatch");
         var vector = candidate.VectorModel;
         if (linear && !vector.IsLinear) throw new InvalidDataException("Expected a linear model");
-        var schema = TNMCSchema.CompactPose(vector, model.MaxCorrections);
-        var encoder = new TNMCStream(schema);
-        var decoder = new TNMCStream(schema);
-        var frame = new TNMCFrame(schema);
-        var read = new TNMCFrame(schema);
-        var oldCodec = new TNMCCodec(model);
+        var schema = ANDCSchema.CompactPose(vector, model.MaxCorrections);
+        var encoder = new ANDCStream(schema);
+        var decoder = new ANDCStream(schema);
+        var frame = new ANDCFrame(schema);
+        var read = new ANDCFrame(schema);
+        var oldCodec = new ANDCCodec(model);
         var packet = new byte[schema.MaxPacketSize];
         var baseline = new byte[model.PacketSize];
         var old = new Measurements();
@@ -140,7 +140,7 @@ public static class ComparePose
         var positions = new Vector3[tips.Length];
         foreach (var clip in Fixture.Clips("Assets/Fixtures/Holdout"))
         {
-            var graph = PlayableGraph.Create("TNMC A/B");
+            var graph = PlayableGraph.Create("ANDC A/B");
             try
             {
                 graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
@@ -177,14 +177,14 @@ public static class ComparePose
             }
             finally { graph.Destroy(); }
         }
-        output.WriteLine($"{name},TNM2,{old.Report()}");
-        output.WriteLine($"{candidate.name},TNM3,{current.Report()}");
+        output.WriteLine($"{name},AND2,{old.Report()}");
+        output.WriteLine($"{candidate.name},ANDC,{current.Report()}");
         output.Flush();
         if (!current.Matches(old))
         {
             if (!linear) throw new InvalidDataException($"Rate or distortion regression: {name}");
-            Debug.LogWarning("TNMC POSE different-model tradeoff: " + name);
+            Debug.LogWarning("ANDC POSE different-model tradeoff: " + name);
         }
-        Debug.Log("TNMC POSE " + name);
+        Debug.Log("ANDC POSE " + name);
     }
 }

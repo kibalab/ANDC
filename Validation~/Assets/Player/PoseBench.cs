@@ -4,37 +4,37 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
 public sealed class PoseBench
 {
-    private readonly TNMCModel _model;
-    private readonly TNMCCodec _legacy;
-    private readonly TNMCStream _encoder, _decoder;
-    private readonly TNMCFrame _source, _target;
+    private readonly ANDCModel _model;
+    private readonly ANDCCodec _legacy;
+    private readonly ANDCStream _encoder, _decoder;
+    private readonly ANDCFrame _source, _target;
     private readonly byte[] _packet;
     private readonly string _name;
     private readonly Vector3 _position = new Vector3(1.25f, -0.5f, 2);
     private readonly Quaternion _hip = Quaternion.Euler(26, -81, 35);
     private readonly FieldType _type;
 
-    private PoseBench(string name, TNMCModel model, TNMCSchema schema = null, PoseSearch search = PoseSearch.Standard)
+    private PoseBench(string name, ANDCModel model, ANDCSchema schema = null, PoseSearch search = PoseSearch.Standard)
     {
         _model = model;
         _name = name;
         _packet = new byte[schema?.MaxPacketSize ?? model.PacketSize];
         if (schema == null)
         {
-            _legacy = new TNMCCodec(model);
+            _legacy = new ANDCCodec(model);
             return;
         }
         _type = schema[2].type;
-        _encoder = new TNMCStream(schema) { Search = search };
-        _decoder = new TNMCStream(schema);
-        _source = new TNMCFrame(schema);
-        _target = new TNMCFrame(schema);
+        _encoder = new ANDCStream(schema) { Search = search };
+        _decoder = new ANDCStream(schema);
+        _source = new ANDCFrame(schema);
+        _target = new ANDCFrame(schema);
     }
 
     private int Encode(Quaternion[] pose)
@@ -158,11 +158,11 @@ public sealed class PoseBench
         log.Flush();
     }
 
-    public static Quaternion[] Read(string root, string split, TNMCModel model)
+    public static Quaternion[] Read(string root, string split, ANDCModel model)
     {
-        using var file = new BinaryReader(File.OpenRead(Path.Combine(root, split + ".tnposes")));
+        using var file = new BinaryReader(File.OpenRead(Path.Combine(root, split + ".andcposes")));
         int n = model.JointCount;
-        if (file.ReadUInt32() != 0x31504e54 || file.ReadInt32() != n) throw new Exception("TNP1");
+        if (file.ReadUInt32() != 0x50444e41 || file.ReadInt32() != n) throw new Exception("ANDP");
         for (int i = 0; i < n; i++)
             if (file.ReadByte() != (int)model.Joint(i)) throw new Exception("Joint order");
         long length = file.BaseStream.Length - file.BaseStream.Position;
@@ -170,7 +170,7 @@ public sealed class PoseBench
         return MemoryMarshal.Cast<byte, Quaternion>(file.ReadBytes((int)length).AsSpan()).ToArray();
     }
 
-    private static Quaternion[] Stress(Quaternion[] source, TNMCModel model, string split)
+    private static Quaternion[] Stress(Quaternion[] source, ANDCModel model, string split)
     {
         int n = model.JointCount;
         var samples = new Quaternion[n * 240];
@@ -191,7 +191,7 @@ public sealed class PoseBench
         return samples;
     }
 
-    public static void Run(TNMCModel[] models, GameObject prefab, string root, string label)
+    public static void Run(ANDCModel[] models, GameObject prefab, string root, string label)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         var model = models.Single(m => m.name == "Linear128");
@@ -208,29 +208,29 @@ public sealed class PoseBench
         rig.Rebind();
         var legacy = models.Single(m => m.name == "Adaptive128");
         int n = model.JointCount;
-        TNMCSchema Standard(TNMCField field) => new TNMCSchema(DecoderTarget.Gpu,
-            new TNMCField("position", FieldType.Vector3), new TNMCField("rotation", FieldType.Quaternion), field);
+        ANDCSchema Standard(ANDCField field) => new ANDCSchema(DecoderTarget.Gpu,
+            new ANDCField("position", FieldType.Vector3), new ANDCField("rotation", FieldType.Quaternion), field);
         var cases = new[]
         {
-            new PoseBench("raw", model, Standard(new TNMCField("pose", FieldType.QuaternionArray, n))),
-            new PoseBench("fp16", model, Standard(new TNMCField("pose", FieldType.RawBytes, n * 8))),
-            new PoseBench("uniform12", model, Standard(new TNMCField("pose", FieldType.Float32Array, 4*n)
+            new PoseBench("raw", model, Standard(new ANDCField("pose", FieldType.QuaternionArray, n))),
+            new PoseBench("fp16", model, Standard(new ANDCField("pose", FieldType.RawBytes, n * 8))),
+            new PoseBench("uniform12", model, Standard(new ANDCField("pose", FieldType.Float32Array, 4*n)
                 { policy = CompressionPolicy.FixedBudget, bits = 12, minimum = -1, maximum = 1 })),
-            new PoseBench("smallest3", model, Standard(new TNMCField("pose", FieldType.QuaternionArray, n)
+            new PoseBench("smallest3", model, Standard(new ANDCField("pose", FieldType.QuaternionArray, n)
                 { policy = CompressionPolicy.ErrorBounded, tolerance = .25f })),
-            new PoseBench("TNM2", legacy),
-            new PoseBench("adaptive", legacy, TNMCSchema.CompactPose(legacy.VectorModel)),
-            new PoseBench("linear", model, TNMCSchema.CompactPose(model.VectorModel)),
-            new PoseBench("bounded", model, TNMCSchema.BoundedPose(model.VectorModel)),
-            new PoseBench("compact", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Compact),
-            new PoseBench("lean", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Lean),
-            new PoseBench("fine", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Fine),
-            new PoseBench("smallest", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Smallest),
-            new PoseBench("auto", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Adaptive)
+            new PoseBench("AND2", legacy),
+            new PoseBench("adaptive", legacy, ANDCSchema.CompactPose(legacy.VectorModel)),
+            new PoseBench("linear", model, ANDCSchema.CompactPose(model.VectorModel)),
+            new PoseBench("bounded", model, ANDCSchema.BoundedPose(model.VectorModel)),
+            new PoseBench("compact", model, ANDCSchema.BoundedPose(model.VectorModel), PoseSearch.Compact),
+            new PoseBench("lean", model, ANDCSchema.BoundedPose(model.VectorModel), PoseSearch.Lean),
+            new PoseBench("fine", model, ANDCSchema.BoundedPose(model.VectorModel), PoseSearch.Fine),
+            new PoseBench("smallest", model, ANDCSchema.BoundedPose(model.VectorModel), PoseSearch.Smallest),
+            new PoseBench("auto", model, ANDCSchema.BoundedPose(model.VectorModel), PoseSearch.Adaptive)
         };
         if (label == "trial")
             cases = cases.Concat(models.Where(m => m.name.StartsWith("Trial")).Select(m =>
-                new PoseBench(m.name, m, TNMCSchema.BoundedPose(m.VectorModel), PoseSearch.Adaptive))).ToArray();
+                new PoseBench(m.name, m, ANDCSchema.BoundedPose(m.VectorModel), PoseSearch.Adaptive))).ToArray();
         string[] sets = label == "blind" ? new[] { "blind" } :
             new[] { "holdout", "challenge", "still", "micro", "fingers", "cut" };
         var source = Read(root, sets[0], model);
@@ -239,7 +239,7 @@ public sealed class PoseBench
         {
             var samples = set == sets[0] ? source : set == "challenge" ? Read(root, set, model) : Stress(source, model, set);
             foreach (var test in cases) test.Measure(set, samples, rig, log, perBone);
-            Debug.Log($"TNMC HYBRID {set} frames={samples.Length / n} methods={cases.Length}");
+            Debug.Log($"ANDC HYBRID {set} frames={samples.Length / n} methods={cases.Length}");
         }
         UnityEngine.Object.Destroy(rig.gameObject);
     }

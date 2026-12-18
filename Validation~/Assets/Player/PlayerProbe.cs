@@ -1,5 +1,5 @@
 using System;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -9,17 +9,17 @@ public sealed class PlayerProbe : MonoBehaviour
 {
     public GameObject rig;
     public AnimationClip clip;
-    public TNMCModel[] models;
+    public ANDCModel[] models;
     public Shader shader;
     public Shader dataShader;
-    public TNMCVectorModel lights;
+    public ANDCVectorModel lights;
 
     private void Start()
     {
         try
         {
             var args = Environment.GetCommandLineArgs();
-            int live = Array.IndexOf(args, "-tnmcStream");
+            int live = Array.IndexOf(args, "-andcStream");
             if (live >= 0)
             {
                 var model = Array.Find(models, m => m.name == "Linear128");
@@ -27,14 +27,14 @@ public sealed class PlayerProbe : MonoBehaviour
                     int.Parse(args[live + 1]), int.Parse(args[live + 2]));
                 return;
             }
-            int study = Array.IndexOf(args, "-tnmcStudy");
+            int study = Array.IndexOf(args, "-andcStudy");
             if (study >= 0)
             {
                 PoseBench.Run(models, rig, args[study + 1], args[study + 2]);
                 Application.Quit(0);
                 return;
             }
-            int index = Array.IndexOf(args, "-tnmcBenchmark");
+            int index = Array.IndexOf(args, "-andcBenchmark");
             if (index >= 0)
             {
                 CostProbe.Run(models, args[index + 1]);
@@ -66,10 +66,10 @@ public sealed class PlayerProbe : MonoBehaviour
         }
     }
 
-    private void Exercise(TNMCModel model)
+    private void Exercise(ANDCModel model)
     {
-        var sender = Instantiate(rig).AddComponent<TNMCHumanoid>();
-        var receiver = Instantiate(rig).AddComponent<TNMCHumanoid>();
+        var sender = Instantiate(rig).AddComponent<ANDCHumanoid>();
+        var receiver = Instantiate(rig).AddComponent<ANDCHumanoid>();
         sender.Model = receiver.Model = model;
         var source = sender.GetComponent<Animator>();
         var target = receiver.GetComponent<Animator>();
@@ -91,7 +91,7 @@ public sealed class PlayerProbe : MonoBehaviour
         using var bounded = vector ? new NeuralProbe(dataShader, vector, 0, true) : null;
         var rotations = new Quaternion[model.JointCount];
         var material = new Material(shader);
-        material.SetTexture("_TNMCWeights", model.DecoderTexture);
+        material.SetTexture("_ANDCWeights", model.DecoderTexture);
         var tex = new Texture2D(bytes.Length / 4, 1, TextureFormat.RGBA32, false, true);
         var rt = RenderTexture.GetTemporary(model.JointCount + 2, 1, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
         var wrist = target.GetBoneTransform(HumanBodyBones.LeftHand);
@@ -171,6 +171,6 @@ public sealed class PlayerProbe : MonoBehaviour
         Destroy(sender.gameObject);
         Destroy(receiver.gameObject);
         double us = 1e6 / ((120 - warmup) * (double)System.Diagnostics.Stopwatch.Frequency);
-        Debug.Log($"TNMC PLAYER PASS: {model.name} {SystemInfo.graphicsDeviceType} frames=120 gpu=12 avgBytes={bytesSent / 120f:F2} wrist={travel:F2} encodeUs={encodeTicks * us:F2} applyUs={decodeTicks * us:F2} gc={allocated}");
+        Debug.Log($"ANDC PLAYER PASS: {model.name} {SystemInfo.graphicsDeviceType} frames=120 gpu=12 avgBytes={bytesSent / 120f:F2} wrist={travel:F2} encodeUs={encodeTicks * us:F2} applyUs={decodeTicks * us:F2} gc={allocated}");
     }
 }

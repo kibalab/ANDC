@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "com.kibalab.tnmc": "file:../../Packages/com.kibalab.tnmc",
+    "com.kibalab.andc": "file:../../Packages/com.kibalab.andc",
     "com.unity.modules.animation": "1.0.0",
     "com.unity.modules.imgui": "1.0.0"
   }

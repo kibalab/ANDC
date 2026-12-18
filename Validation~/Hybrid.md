@@ -1,20 +1,20 @@
-# TNMC3 bounded compression study
+# ANDC bounded compression study
 
 ## Phase 0: controls
 
 Baseline: b0552ee, Unity 2022.3.22f1 Windows Mono x64, i9-13900K
 (affinity 0xff), DX11. Use the [lab setup](README.md) and the models
-in [the motion comparison](TNMC3.md). The extra Challenge and Blind
+in [the motion comparison](ANDC.md). The extra Challenge and Blind
 folders under Assets/Fixtures contain separate Humanoid FBXs not in
 training. Run Fixture.ExportChallenge first. Reserve Fixture.ExportBlind
 until decisions are frozen. Raw assets and generated files stay local.
 
 BuildProbe.Run builds the Player. Invoke it with
-`-batchmode -force-d3d11 -tnmcStudy <absolute Results directory> phase0`.
+`-batchmode -force-d3d11 -andcStudy <absolute Results directory> phase0`.
 The final argument names two CSV files (summary and per-joint peaks).
 Use `blind` for a final-only run. The Player samples the exported 51
 rotations and identical synthetic Hips for each method (844 B raw).
-Raw, FP16, uniform and smallest-three use standard TNMC3 framing with
+Raw, FP16, uniform and smallest-three use standard ANDC framing with
 lossless Hips. FP16 and uniform normalize after decoding. Compact includes
 a compressed Hips rotation; all methods include actual packet overhead.
 Measure calls after 32 warmups, excluding scene access. The CSV includes
@@ -28,7 +28,7 @@ on a static input. Model memory and hardware timings are separate tests.
 | FP16 | 461 | .0432 | 0 | 4.7 / 4.9 |
 | Uniform 12 | 359 | .0538 | 0 | 7.6 / 4.6 |
 | Smallest three, bounded | 277 | .1189 | 0 | 18.7 / 4.3 |
-| TNMC2 Adaptive128 | 124.09 | 1.5861 | 39,253 | 66.9 / 38.0 |
+| AND2 Adaptive128 | 124.09 | 1.5861 | 39,253 | 66.9 / 38.0 |
 | Compact Adaptive128 | 121.76 | 1.5136 | 36,940 | 95.4 / 25.0 |
 | Compact Linear128 | 121.44 | .7574 | 16,790 | 47.0 / 16.1 |
 
@@ -135,8 +135,8 @@ The 92x153 / 153x92 dense kernels measured 8.7/8.9 us packed FP32,
 These last two are microbenchmarks on a fixed sinusoid, not motion error
 tests. Keep packed FP32 on this target. No plugin dependency.
 
-Run the [GPU benchmark](TNMC3.md) with BoundedLinear128.gpu and
-StressLinear128.gpu from the same -tnmcBenchmark invocation. D3D11
+Run the [GPU benchmark](ANDC.md) with BoundedLinear128.gpu and
+StressLinear128.gpu from the same -andcBenchmark invocation. D3D11
 timestamps, 256 rows of 51 independent rotations, median/P95 in us:
 
 | GPU | Original Linear128 | Bounded Adaptive | Mixed profiles and stress |
@@ -149,7 +149,7 @@ decoder shader only, excluding transfers, CRC, skinning and VRChat. The
 0.3 ms normal target passed, not the .2 ms stretch goal. Unity Player
 also exercised animator rebind, numeric inference/escapes and CRC.
 
-For the optional bridge set TNMC_GPU_FIXTURE to the absolute path to
+For the optional bridge set ANDC_GPU_FIXTURE to the absolute path to
 BoundedLinear128.gpu and run Integration~/Run.ps1 -Worlds after preparation.
 Native Editor and Player: 180 frames each. Worlds 3.10.4-beta.2: UdonSharp
 compile, VM, 15 portable types and 256 bounded envelopes passed; 768
@@ -163,7 +163,7 @@ enlarging the decoder or adding dependencies.
 ## Phase 6: experimental gate
 
 All new research code is outside the packages. Use Python 3.10 with
-NumPy and CPU PyTorch, the previously generated Linear128.tnmc and
+NumPy and CPU PyTorch, the previously generated Linear128.andc and
 the training, holdout and Challenge splits. The benchmark exports
 length-prefixed packets for each split. From the repo root:
 

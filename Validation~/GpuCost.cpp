@@ -159,7 +159,7 @@ void measure(IDXGIAdapter1* adapter, const Fixture& f, ID3DBlob* vs, ID3DBlob* p
 int main(int argc, char** argv)
 try
 {
-    if (argc < 3) throw std::runtime_error("GpuCost.exe TNMCData.cginc model.gpu [...]");
+    if (argc < 3) throw std::runtime_error("GpuCost.exe ANDCData.cginc model.gpu [...]");
     std::ifstream file(argv[1]);
     if (!file) throw std::runtime_error("Missing include");
     std::string source((std::istreambuf_iterator<char>(file)), {});
@@ -170,13 +170,13 @@ float4 vertex(uint id : SV_VertexID) : SV_Position
 }
 float4 pixel(float4 pos : SV_Position) : SV_Target
 {
-    TNMCView v;
-    TNMCFieldView f;
+    ANDCView v;
+    ANDCFieldView f;
     float4 q;
     uint2 origin = uint2(0, pos.y);
-    if (!TNMCTryOpen(origin + uint2(1, 0), TNMCTextureWord(origin, 0), v)) return 0;
-    if (!TNMCTryField(v, 2, f)) return 0;
-    if (!TNMCTryRead(f, (uint)pos.x, q)) return 0;
+    if (!ANDCTryOpen(origin + uint2(1, 0), ANDCTextureWord(origin, 0), v)) return 0;
+    if (!ANDCTryField(v, 2, f)) return 0;
+    if (!ANDCTryRead(f, (uint)pos.x, q)) return 0;
     return q;
 }
 )";

@@ -1,18 +1,18 @@
 using System;
 using System.IO;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEditor;
 using UnityEngine;
 
 public static class VerifyVectors
 {
-    public static void Budget() => RateProbe.Budget(AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/Lights.tnv"));
+    public static void Budget() => RateProbe.Budget(AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/Lights.andc"));
 
     public static void Run()
     {
-        var shader = Shader.Find("TNMC/Read Field");
-        var lights = AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/Lights.tnv");
-        var rotations = AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/Rotations.tnv");
+        var shader = Shader.Find("ANDC/Read Field");
+        var lights = AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/Lights.andc");
+        var rotations = AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/Rotations.andc");
         if (!lights || !rotations) throw new Exception("Missing trained vector models");
         DataProbe.CompactFloats(lights);
         using (var probe = new NeuralProbe(shader, lights))
@@ -25,16 +25,16 @@ public static class VerifyVectors
 
     public static void Linear()
     {
-        var shader = Shader.Find("TNMC/Read Field");
-        var model = AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/LinearRotations.tnv");
+        var shader = Shader.Find("ANDC/Read Field");
+        var model = AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/LinearRotations.andc");
         if (!model || !model.IsLinear) throw new Exception("Expected a linear rotation model");
         CheckPoses(shader, model, 0);
     }
 
-    private static void CheckPoses(Shader shader, TNMCVectorModel rotations, int slots)
+    private static void CheckPoses(Shader shader, ANDCVectorModel rotations, int slots)
     {
-        using var file = new BinaryReader(File.OpenRead("Results/holdout.tnposes"));
-        if (file.ReadUInt32() != 0x31504e54) throw new Exception("Wrong format");
+        using var file = new BinaryReader(File.OpenRead("Results/holdout.andcposes"));
+        if (file.ReadUInt32() != 0x50444e41) throw new Exception("Wrong format");
         int n = file.ReadInt32();
         file.ReadBytes(n);
         var source = new Quaternion[n];
@@ -55,16 +55,16 @@ public static class VerifyVectors
     {
         foreach (var model in new[] { "R56", "R68", "R80", "Rotations" })
         {
-            var weights = AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/" + model + ".tnv");
+            var weights = AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/" + model + ".andc");
             if (!weights) throw new Exception("Missing " + model);
-            using var file = new BinaryReader(File.OpenRead("Results/holdout.tnposes"));
-            if (file.ReadUInt32() != 0x31504e54) throw new Exception("Wrong format");
+            using var file = new BinaryReader(File.OpenRead("Results/holdout.andcposes"));
+            if (file.ReadUInt32() != 0x50444e41) throw new Exception("Wrong format");
             int count = file.ReadInt32();
             file.ReadBytes(count);
-            var schema = new TNMCSchema(DecoderTarget.Gpu, new TNMCField("pose", FieldType.QuaternionArray, count)
+            var schema = new ANDCSchema(DecoderTarget.Gpu, new ANDCField("pose", FieldType.QuaternionArray, count)
                 { policy = CompressionPolicy.ErrorBounded, tolerance = 1.5f, model = weights });
-            var measure = new TNMCAnalyzer(schema);
-            var frame = new TNMCFrame(schema);
+            var measure = new ANDCAnalyzer(schema);
+            var frame = new ANDCFrame(schema);
             byte[] data = new byte[count * 16];
             while (file.BaseStream.Position < file.BaseStream.Length)
             {
@@ -72,7 +72,7 @@ public static class VerifyVectors
                     !measure.Measure(frame)) throw new Exception("Bad holdout frame");
             }
             if (measure[0].Violations != 0) throw new Exception("Angular bound exceeded");
-            Debug.Log("TNMC RATE latent=" + weights.LatentBytes + " " + measure);
+            Debug.Log("ANDC RATE latent=" + weights.LatentBytes + " " + measure);
         }
     }
 }

@@ -1,6 +1,6 @@
 using System;
 using System.Diagnostics;
-using K13A.TNMC;
+using K13A.ANDC;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Debug = UnityEngine.Debug;
@@ -8,17 +8,17 @@ using Object = UnityEngine.Object;
 
 public sealed class NeuralProbe : IDisposable
 {
-    private readonly TNMCStream _codec;
-    private readonly TNMCFrame _input, _output;
-    private readonly TNMCVectorModel _model;
+    private readonly ANDCStream _codec;
+    private readonly ANDCFrame _input, _output;
+    private readonly ANDCVectorModel _model;
     private readonly bool _compact;
     private readonly Material _material;
     private readonly Texture2D _packet, _layout;
     private readonly RenderTexture _rt;
     private readonly byte[] _buffer;
     private readonly byte[] _first;
-    private readonly TNMCFrame _randomAccess;
-    private readonly TNMCStream _reader;
+    private readonly ANDCFrame _randomAccess;
+    private readonly ANDCStream _reader;
     private int _firstSize;
     private readonly float[] _lamps = new float[128];
     private int _min = int.MaxValue, _max, _frames, _inferred, _escapes, _samples;
@@ -26,35 +26,35 @@ public sealed class NeuralProbe : IDisposable
     private float _worst, _gpuWorst;
     private long _bytes, _send, _apply;
 
-    public NeuralProbe(Shader shader, TNMCVectorModel model, int slots = -1, bool bounded = false)
+    public NeuralProbe(Shader shader, ANDCVectorModel model, int slots = -1, bool bounded = false)
     {
         _model = model;
         _compact = slots >= 0;
         var type = model.Rotations ? FieldType.QuaternionArray : FieldType.Float32Array;
         int count = model.InputBytes / (model.Rotations ? 16 : 4);
-        var schema = bounded ? model.Rotations ? TNMCSchema.BoundedPose(model) :
-            TNMCSchema.BoundedCompact(DecoderTarget.Gpu, new TNMCField("values", type, count)
+        var schema = bounded ? model.Rotations ? ANDCSchema.BoundedPose(model) :
+            ANDCSchema.BoundedCompact(DecoderTarget.Gpu, new ANDCField("values", type, count)
                 { policy = CompressionPolicy.ErrorBounded, tolerance = .002f, model = model }) :
-            _compact ? TNMCSchema.CompactPose(model, slots) :
-            new TNMCSchema(DecoderTarget.Gpu, new TNMCField("values", type, count)
+            _compact ? ANDCSchema.CompactPose(model, slots) :
+            new ANDCSchema(DecoderTarget.Gpu, new ANDCField("values", type, count)
         {
             policy = CompressionPolicy.ErrorBounded, tolerance = model.Rotations ? 1.5f : 0.002f, model = model
         });
-        _codec = new TNMCStream(schema);
-        _input = new TNMCFrame(schema);
-        _output = new TNMCFrame(schema);
+        _codec = new ANDCStream(schema);
+        _input = new ANDCFrame(schema);
+        _output = new ANDCFrame(schema);
         _material = new Material(shader);
-        _layout = TNMCShaderLayout.Create(schema);
-        _material.SetTexture("_TNMCSchema", _layout);
+        _layout = ANDCShaderLayout.Create(schema);
+        _material.SetTexture("_ANDCSchema", _layout);
         _buffer = new byte[(schema.MaxPacketSize + 3) & ~3];
         if (_compact)
         {
-            _reader = new TNMCStream(schema);
-            _randomAccess = new TNMCFrame(schema);
+            _reader = new ANDCStream(schema);
+            _randomAccess = new ANDCFrame(schema);
             _first = new byte[_buffer.Length];
         }
         _packet = new Texture2D(_buffer.Length / 4, 1, TextureFormat.RGBA32, false, true);
-        _material.SetTexture("_TNMCPacket", _packet);
+        _material.SetTexture("_ANDCPacket", _packet);
         _rt = RenderTexture.GetTemporary(count, 1, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
     }
 
@@ -202,7 +202,7 @@ public sealed class NeuralProbe : IDisposable
     public void Report()
     {
         double us = 1e6 / ((_frames - 20) * (double)Stopwatch.Frequency);
-        Debug.Log($"TNMC DATA neural={_model.name} compact={_compact} frames={_frames} neural={_inferred} corrected={_escapes} bytes={_min}/{(double)_bytes/_frames:F2}/{_max} mean={_sum/_samples:F6} worst={_worst:F6} gpu={_gpuWorst:E3} encodeUs={_send*us:F2} decodeUs={_apply*us:F2}");
+        Debug.Log($"ANDC DATA neural={_model.name} compact={_compact} frames={_frames} neural={_inferred} corrected={_escapes} bytes={_min}/{(double)_bytes/_frames:F2}/{_max} mean={_sum/_samples:F6} worst={_worst:F6} gpu={_gpuWorst:E3} encodeUs={_send*us:F2} decodeUs={_apply*us:F2}");
         if (_inferred == 0 || !(_gpuWorst < 0.00001f)) throw new Exception("Neural GPU mismatch");
     }
 
