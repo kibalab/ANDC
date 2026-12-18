@@ -12,6 +12,11 @@
   },
   "samples": [
     {
+      "displayName": "Data Loopback",
+      "description": "Compress a transform and control channels, check limits and print measured rates. No training required.",
+      "path": "Samples~/Data"
+    },
+    {
       "displayName": "Local Loopback",
       "description": "Encode one humanoid and apply it to a second matching rig.",
       "path": "Samples~/Loopback"

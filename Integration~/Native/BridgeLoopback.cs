@@ -23,6 +23,39 @@ public sealed class BridgeLoopback : MonoBehaviour
     private int _step;
     private int _index;
 
+    private static void VerifyWireValues()
+    {
+        var schema = new TNMCSchema(DecoderTarget.Portable, Enumerable.Range(1, 15)
+            .Select(i => new TNMCField("field" + i, (FieldType)i, 128)).ToArray());
+        var frame = new TNMCFrame(schema);
+        var decoded = new TNMCFrame(schema);
+        var stream = new TNMCStream(schema);
+        var text = "a\uD83D\uDC41\uFE0F\uD55C\u65E5";
+        var v = new Vector3(-2.125f, 8.75f, 17);
+        var q = Quaternion.Euler(15, 12, -43);
+        object[] values = { true, -118, 2.25f, Vector2.left, v, q, text, new byte[] { 1, 0, 255 },
+            new[] { true, false, true }, new[] { int.MinValue, 37, int.MaxValue }, new[] { 0.5f, -1.125f },
+            new[] { Vector2.left, Vector2.up }, new[] { v, -v }, new[] { q, Quaternion.identity },
+            new[] { text, "", "!" } };
+        var packet = new byte[schema.MaxPacketSize];
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (!NetworkValueCodec.TryGetValueType(values[i].GetType(), out var type) || (int)type != i + 1)
+                throw new Exception("TSMP type ID mismatch " + i);
+            int end = NetworkValueWriter.WriteObject(packet, 3, (int)type, values[i]);
+            if (end < 3 || !frame.TrySetBytes(i, packet.AsSpan(3, end - 3)))
+                throw new Exception("TSMP field rejected " + type);
+        }
+        if (!stream.TryEncode(frame, packet, out int size) || !stream.TryDecode(packet, size, decoded))
+            throw new Exception("Wire packet failed");
+        for (int i = 0; i < schema.Count; i++)
+            if (!frame.Bytes(i).SequenceEqual(decoded.Bytes(i))) throw new Exception("Changed bytes " + i);
+        if (decoded.GetString(6) != text || !decoded.GetStrings(14).SequenceEqual((string[])values[14]) ||
+            !decoded.TryGet(4, out Vector3 pos) || pos != v || !decoded.TryGetArray<Quaternion>(13, out var rotations)
+            || rotations[0] != q) throw new Exception("Value mismatch");
+        Debug.Log("TNMC BRIDGE TSMP wire types=15 packet=" + size);
+    }
+
     private void Prepare()
     {
         var go = Object.Instantiate(controller);
@@ -92,6 +125,7 @@ public sealed class BridgeLoopback : MonoBehaviour
                 throw new TimeoutException("Timeout: " + _step + " " + _decoder.lastError);
             if (_step == 0)
             {
+                VerifyWireValues();
                 Prepare();
                 _step++;
                 return;

@@ -6,16 +6,20 @@ using UnityEngine;
 
 namespace K13A.TSMP.TNMC.Editor
 {
-    [CustomEditor(typeof(TSMPNetworkTNMC))]
+    [CustomEditor(typeof(TSMPNetworkTNMC), true)]
     public sealed class TSMPNetworkTNMCEditor : TSMPNetworkBehaviourEditor
     {
+        private static readonly string[] HeaderFields =
+        {
+            "m_Script", "networkId", "sendMode", "receiveInterpolation", "continuousInterpolationRate"
+        };
+
         public override void OnInspectorGUI()
         {
             if (DrawUdonSharpHeader()) return;
             serializedObject.Update();
             DrawTSMPNetworkSection(false);
-            DrawProperty("transmit");
-            DrawProperty("receive");
+            DrawRemainingProperties(HeaderFields);
             var guid = serializedObject.FindProperty("portableProfileGuid");
             var profile = PortablePreparation.Resolve(guid.stringValue);
             EditorGUI.BeginChangeCheck();

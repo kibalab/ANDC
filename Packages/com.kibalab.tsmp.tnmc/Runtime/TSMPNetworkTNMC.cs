@@ -40,7 +40,7 @@ namespace K13A.TSMP.TNMC
         {
             if (!receive || !IsTSMPActive() || receiveInterpolation == ReceiveInterpolationMode.None) return;
             if (incoming == null || incoming.Length < 20 ||
-                (portableLayout != null && portableLayout.Length > 0 && !DecodePortable()))
+                (portableLayout != null && portableLayout.Length > 0 ? !DecodePortable() : !ValidEnvelope()))
             {
                 invalidPackets++;
                 return;
@@ -52,10 +52,26 @@ namespace K13A.TSMP.TNMC
 
         public virtual void OnTNMCPacket() { }
 
+        private bool ValidEnvelope()
+        {
+            if (System.BitConverter.ToInt32(incoming, 0) != PortableWire.Magic ||
+                System.BitConverter.ToUInt16(incoming, 12) != incoming.Length) return false;
+            _crc = Crc32Runtime.EnsureTable(_crc);
+            int end = incoming.Length - 4;
+            return Crc32Runtime.Compute(incoming, 0, end, _crc) == System.BitConverter.ToUInt32(incoming, end);
+        }
+
+        private bool HasLayout()
+        {
+            if (portableLayout == null || portableLayout.Length < PortableLayout.First) return false;
+            int count = portableLayout[PortableLayout.Count];
+            return count > 0 && count <= 256 && portableLayout.Length == PortableLayout.First + count * PortableLayout.Step;
+        }
+
         public void BeginPortable()
         {
             publishSucceeded = false;
-            if (portableLayout == null || portableLayout.Length < PortableLayout.First) return;
+            if (!HasLayout()) return;
             int count = portableLayout[PortableLayout.Count];
             int capacity = portableLayout[PortableLayout.RawSize];
             if (writeData == null || writeData.Length != capacity) writeData = new byte[capacity];
@@ -66,8 +82,7 @@ namespace K13A.TSMP.TNMC
         public void PublishPortable()
         {
             publishSucceeded = false;
-            if (!transmit || !IsTSMPActive() || portableLayout == null || portableLayout.Length < PortableLayout.First)
-                return;
+            if (!transmit || !IsTSMPActive() || !HasLayout()) return;
             int size = portableLayout[PortableLayout.MaxSize];
             if (_packet == null || _packet.Length != size) _packet = new byte[size];
             _crc = Crc32Runtime.EnsureTable(_crc);
@@ -103,13 +118,13 @@ namespace K13A.TSMP.TNMC
 
         public int FieldOffset(int field)
         {
-            if (portableLayout == null || portableLayout.Length <= PortableLayout.First ||
-                field < 0 || field >= portableLayout[PortableLayout.Count]) return -1;
+            if (!HasLayout() || field < 0 || field >= portableLayout[PortableLayout.Count]) return -1;
             return portableLayout[PortableLayout.First + field * PortableLayout.Step + PortableLayout.Offset];
         }
 
         private bool DecodePortable()
         {
+            if (!HasLayout()) return false;
             int count = portableLayout[PortableLayout.Count];
             int size = portableLayout[PortableLayout.RawSize];
             if (_nextData == null || _nextData.Length != size || _nextLengths == null || _nextLengths.Length != count)

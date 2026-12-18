@@ -17,12 +17,19 @@ using VRC.Udon.Editor;
 public static class VmProbe
 {
     private const string Source = "Packages/com.kibalab.tsmp.tnmc/Runtime/TSMPNetworkTNMC.asset";
+    private const string Cue = "Assets/TNMCCue.asset";
     private const string Key = "TNMC.VmProbe";
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     public static void Run()
     {
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
+        if (!AssetDatabase.LoadAssetAtPath<UdonSharpProgramAsset>(Cue))
+        {
+            var script = ScriptableObject.CreateInstance<UdonSharpProgramAsset>();
+            script.sourceCsScript = AssetDatabase.LoadAssetAtPath<MonoScript>("Assets/TNMCCue.cs");
+            AssetDatabase.CreateAsset(script, Cue);
+        }
         Compile();
         bool proxyError = false;
         Application.LogCallback log = (msg, stack, type) =>
@@ -30,7 +37,16 @@ public static class VmProbe
             if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) proxyError = true;
         };
         Application.logMessageReceived += log;
-        var proxy = new GameObject("Profile Bake").AddUdonSharpComponent<TSMPNetworkTNMC>();
+        var proxy = new GameObject("Profile Bake").AddUdonSharpComponent<TNMCCue>();
+        var inspector = Editor.CreateEditor(proxy);
+        var editorType = inspector.GetType();
+        if (editorType.Name == "UdonSharpBehaviourOverrideEditor")
+        {
+            var registry = editorType.Assembly.GetType("UdonSharpEditor.UdonSharpCustomEditorManager", true);
+            editorType = (Type)registry.GetMethod("GetInspectorEditorType").Invoke(null, new object[] { typeof(TNMCCue) });
+        }
+        if (editorType != typeof(TSMPNetworkTNMCEditor)) throw new Exception("Missing derived inspector " + editorType);
+        UnityEngine.Object.DestroyImmediate(inspector);
         const string testPath = "Assets/TestProfile.asset";
         var profile = AssetDatabase.LoadAssetAtPath<TNMCProfile>(testPath);
         if (!profile)
@@ -85,7 +101,8 @@ public static class VmProbe
             try
             {
                 Compile();
-                Verify();
+                Verify(Source);
+                Verify(Cue);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -96,9 +113,9 @@ public static class VmProbe
         };
     }
 
-    private static void Verify()
+    private static void Verify(string path)
     {
-        var asset = AssetDatabase.LoadAssetAtPath<UdonSharpProgramAsset>(Source);
+        var asset = AssetDatabase.LoadAssetAtPath<UdonSharpProgramAsset>(path);
         var program = asset.SerializedProgramAsset.RetrieveProgram();
         if (program == null || program.ByteCode.Length == 0) throw new Exception("Missing bytecode");
         var vm = UdonEditorManager.Instance.ConstructUdonVM();
@@ -116,6 +133,23 @@ public static class VmProbe
         {
             vm.SetProgramCounter(program.EntryPoints.GetAddressFromSymbol(key));
             if (vm.Interpret() != 0) throw new Exception("VM execution failed: " + key);
+        }
+        if (path == Cue)
+        {
+            var one = new TNMCSchema(DecoderTarget.Portable, new TNMCField("cue", FieldType.Int32));
+            Set("portableLayout", PortableLayout.Bake(one));
+            Set("transmit", true);
+            Set("receive", true);
+            Set("cue", -178);
+            Call("TSMPBeforeEncode");
+            var sent = Get<byte[]>("outgoing");
+            if (sent == null || sent.Length != 24) throw new Exception("Sample publish failed");
+            Set("incoming", sent);
+            Call("OnTSMPVariableReceived");
+            if (Get<int>("receivedCue") != -178) throw new Exception("Sample receive failed");
+            Debug.Log("TNMC VM sample PASS");
+            UnityEngine.Object.DestroyImmediate(backing.gameObject);
+            return;
         }
         var schema = new TNMCSchema(DecoderTarget.Portable,
             new TNMCField("enable", FieldType.Bool), new TNMCField("index", FieldType.Int32),

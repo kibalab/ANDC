@@ -2,9 +2,74 @@ using System;
 using System.Linq;
 using K13A.TNMC;
 using UnityEngine;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 public static class RateProbe
 {
+    public static void Sustain(TNMCVectorModel lights)
+    {
+        const int frames = 30000;
+        var schema = new TNMCSchema(DecoderTarget.Gpu,
+            new TNMCField("id", FieldType.Int32),
+            new TNMCField("lights", FieldType.Float32Array, 128)
+                { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f, model = lights },
+            new TNMCField("controls", FieldType.Float32Array, 128)
+                { policy = CompressionPolicy.FixedBudget, bits = 16 },
+            new TNMCField("cue", FieldType.UTF8String, 80));
+        var encoder = new TNMCStream(schema);
+        var decoder = new TNMCStream(schema);
+        var tx = new TNMCFrame(schema);
+        var rx = new TNMCFrame(schema);
+        var packet = new byte[schema.MaxPacketSize];
+        var data = new float[128];
+        var levels = new float[128];
+        var times = new long[frames];
+        var random = new System.Random(19);
+        int rejected = 0;
+        long bytes = 0, allocated = 0;
+        for (int i = -128; i < frames; i++)
+        {
+            double t = i / 60.0;
+            for (int j = 0; j < data.Length; j++)
+            {
+                double x = j * Math.PI / 64;
+                levels[j] = (float)random.NextDouble();
+                data[j] = i % 13 == 0 ? levels[j] : (float)(0.5 + 0.22 * Math.Sin(x - t)
+                    + 0.13 * Math.Cos(x * 3 + 1.7 * t) + 0.07 * Math.Sin(x * 5 - t * 0.6) + 0.05 * Math.Cos(t * 0.4));
+            }
+            long baseline = GC.GetAllocatedBytesForCurrentThread();
+            long t0 = Stopwatch.GetTimestamp();
+            tx.TrySet(0, i);
+            tx.TrySetArray(1, data);
+            tx.TrySetArray(2, levels);
+            if (i % 5 == 0) tx.TrySetString(3, "cue-\uD83D\uDC41\uFE0F\uD55C");
+            else tx.Remove(3);
+            if (!encoder.TryEncode(tx, packet, 0, 300, out int size)) throw new Exception("Budget rejected");
+            if (i >= 0 && i % 97 == 0)
+            {
+                packet[23] ^= 1;
+                if (decoder.TryDecode(packet, size, rx) || !rx.TryGet(0, out int previous) || previous != i - 1)
+                    throw new Exception("CRC or atomicity failure");
+                rejected++;
+                packet[23] ^= 1;
+            }
+            if (!decoder.TryDecode(packet, size, rx) || !rx.TryGet(0, out int id) || id != i ||
+                !rx.TryGetArray<float>(1, out var lamps) || rx.Has(3) != (i % 5 == 0))
+                throw new Exception("Reception failed");
+            if (i < 0) continue;
+            times[i] = Stopwatch.GetTimestamp() - t0;
+            allocated += GC.GetAllocatedBytesForCurrentThread() - baseline;
+            bytes += size;
+            for (int j = 0; j < data.Length; j++)
+                if (!(Math.Abs(lamps[j] - data[j]) <= 0.002f)) throw new Exception("Sustained bound");
+        }
+        Array.Sort(times);
+        double us = 1e6 / Stopwatch.Frequency;
+        Debug.Log($"TNMC RATE sustain={frames} injected={rejected} bytes={bytes/(double)frames:F2} gc={allocated} " +
+            $"us median={times[frames/2]*us:F2} p95={times[frames*95/100]*us:F2} p99={times[frames*99/100]*us:F2} peak={times[frames-1]*us:F2}");
+        if (allocated != 0) throw new Exception("Sustained path allocated");
+    }
+
     public static void Budget(TNMCVectorModel lights)
     {
         var schema = new TNMCSchema(DecoderTarget.Gpu,

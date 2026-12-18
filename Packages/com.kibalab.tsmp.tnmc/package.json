@@ -7,6 +7,13 @@
   "author": {
     "name": "KIBA_Labs"
   },
+  "samples": [
+    {
+      "displayName": "Portable Cue",
+      "description": "Send one signed cue index from a Portable Int32 profile without a neural model.",
+      "path": "Samples~/Cue"
+    }
+  ],
   "dependencies": {
     "com.unity.modules.jsonserialize": "1.0.0",
     "com.kibalab.tnmc": "0.2.0-preview.1",

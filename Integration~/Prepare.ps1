@@ -25,6 +25,10 @@ function Add-Lab($name, $withSdk) {
     }
     Copy-Item "$root/Validation~/ProjectSettings/ProjectVersion.txt" "$project/ProjectSettings/"
     Copy-Item "$PSScriptRoot/$name/*" -Destination "$project/Assets" -Recurse -Force
+    Copy-Item "$root/Packages/com.kibalab.tsmp.tnmc/Samples~/Cue/TNMCCue.cs" "$project/Assets/"
+    if (!$withSdk) {
+        Copy-Item "$root/Packages/com.kibalab.tnmc/Samples~/Data/TNMCDataLoopback.cs" "$project/Assets/"
+    }
     $packages = [ordered]@{
         'com.kibalab.tsmp.core' = 'file:../../Packages/com.kibalab.tsmp.core'
         'com.kibalab.tsmp.codec.luma4' = 'file:../../Packages/com.kibalab.tsmp.codec.luma4'
