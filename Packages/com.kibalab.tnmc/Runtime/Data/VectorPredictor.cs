@@ -53,9 +53,10 @@ namespace K13A.TNMC
         {
             if (_model.Rotations)
             {
+                var input = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(start, _model.InputBytes));
                 for (int i = 0; i < _model.Reference.Length; i++)
                 {
-                    Quaternion q = Read(data, start + i * 16);
+                    Quaternion q = input[i];
                     if (!(Math.Abs(Quaternion.Dot(q, q) - 1) < 0.0001f)) return false;
                     Vector3 v = TNMCCodec.Project(Quaternion.Inverse(_model.Reference[i]) * q.normalized);
                     _features[i * 3] = v.x;
@@ -218,15 +219,12 @@ namespace K13A.TNMC
             if (!_model.Rotations) Buffer.BlockCopy(_features, 0, data, start, _model.InputBytes);
             else
             {
+                var output = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(start, _model.InputBytes));
                 for (int i = 0; i < count; i++)
                 {
                     Quaternion q = Rotation(i);
                     if (!(Math.Abs(Quaternion.Dot(q, q) - 1) < 0.0001f)) return false;
-                    int at = start + i * 16;
-                    Wire.PutFloat(data, at, q.x);
-                    Wire.PutFloat(data, at + 4, q.y);
-                    Wire.PutFloat(data, at + 8, q.z);
-                    Wire.PutFloat(data, at + 12, q.w);
+                    output[i] = q;
                 }
             }
             if (compact)

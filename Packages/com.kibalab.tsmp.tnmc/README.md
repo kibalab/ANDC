@@ -90,7 +90,11 @@ full compression loop for every object in Udon.
 
 ## TSMP shader channels
 
-For TNMC3 Compact, use the Gpu target. The bridge checks the baked schema ID,
+For TNMC3 Compact/1 or [Bounded Compact](../com.kibalab.tnmc/Documentation~/Data.md#bounded-compact),
+use the Gpu target. Re-export the layout and re-bake the matching profile when
+changing format, tolerances or weights. Reserve TSMP payload space for large
+fallback packets, or cap the sender and handle rejected frames. Width selection
+is signalled per packet; it needs no Udon inference. The bridge checks the baked schema ID,
 length range and CRC before the callback, but does not run the neural
 network in Udon. In a dynamically configured Unity C# receiver call
 `channel.SetCompactEnvelope(schema)` first. Pass null to return to the

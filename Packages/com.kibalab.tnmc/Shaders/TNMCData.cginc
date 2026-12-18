@@ -16,7 +16,7 @@ uint TNMCTextureWord(uint2 origin, uint word)
 struct TNMCView
 {
     uint2 origin;
-    uint length, count, cap, flags, fixedStart, directory, columns, target, compact;
+    uint length, count, cap, flags, fixedStart, directory, columns, target, compact, control;
 };
 
 struct TNMCFieldView
@@ -24,6 +24,8 @@ struct TNMCFieldView
     uint2 origin;
     uint type, scalar, stride, count, mode, bit, width, size, network, tail, corrections, saved;
     float lower, stepSize;
+    uint profile, residual;
+    uint2 jointMask;
 };
 
 uint TNMCBits(uint2 origin, uint bit, uint bits)
@@ -41,7 +43,7 @@ bool TNMCTryOpen(uint2 origin, uint bytes, out TNMCView v)
     if (bytes < 13 || bytes > 65535) return false;
     uint4 id = (uint4)_TNMCSchema.Load(int3(0,0,0));
     uint4 shape = (uint4)_TNMCSchema.Load(int3(1,0,0));
-    uint3 fixedLayout = (uint3)_TNMCSchema.Load(int3(24,0,0)).xyz;
+    uint4 fixedLayout = (uint4)_TNMCSchema.Load(int3(24,0,0));
     if (fixedLayout.y != 0)
     {
         if (bytes > shape.z || TNMC3_WORD(origin, 0u) != (id.x | (id.y << 16)) ||
@@ -52,7 +54,22 @@ bool TNMCTryOpen(uint2 origin, uint bytes, out TNMCView v)
         v.columns = shape.y;
         v.target = shape.w;
         v.cap = 24;
-        v.compact = 1;
+        v.compact = fixedLayout.y;
+        if (v.compact == 2)
+        {
+            if (bytes < fixedLayout.w) return false;
+            v.control = TNMCBits(origin, 64, 8);
+            if (v.control == 24)
+            {
+                if (bytes != shape.z) return false;
+                v.flags = 64;
+                fixedLayout.x = (uint)_TNMCSchema.Load(int3(25,0,0)).x;
+            }
+            else if (v.control != 16 && v.control != 20 && (v.control & 144u) != 0) return false;
+            v.fixedStart = 9;
+            v.directory = 9 + fixedLayout.x;
+            return bytes >= v.directory + 4;
+        }
         v.fixedStart = 8;
         v.directory = 8 + fixedLayout.x;
         return bytes >= v.directory + 4 && shape.z - bytes <= 4 * fixedLayout.z + 3 * shape.y;
@@ -118,6 +135,51 @@ bool TNMCTryField(TNMCView v, uint field, out TNMCFieldView f)
         f.network = (uint)layout.w;
         uint4 net = (uint4)_TNMCSchema.Load(int3(0,f.network,0));
         uint payload = v.length - 4 - v.directory;
+        if (v.compact == 2)
+        {
+            f.bit = v.directory * 8;
+            f.count = info.w / f.stride;
+            if (v.control == 20 || v.control == 24) return payload == info.w;
+            if (v.control == 16)
+            {
+                f.mode = 2;
+                return f.width != 32 && (f.count * f.size + 7) / 8 == payload;
+            }
+            if (net.w != info.w) return false;
+            if (net.z == 0)
+            {
+                if (v.control != 0 || payload < net.y || (payload - net.y) % 6 != 0) return false;
+                f.mode = 9;
+                f.tail = f.bit + net.y * 8;
+                f.corrections = (payload - net.y) / 6;
+                return f.corrections <= info.w / 4;
+            }
+            f.mode = 11;
+            f.saved = v.control & 3u;
+            f.profile = v.control >> 5;
+            f.residual = v.control & 12u;
+            uint4 sizes = (uint4)_TNMCSchema.Load(int3(1 + 4 * net.x,f.network,0));
+            uint latent = sizes[f.profile];
+            if (latent <= f.saved || payload + f.saved < latent ||
+                (f.saved > 0 && (net.x + 3) / 4 < f.saved + 2)) return false;
+            f.tail = f.bit + 8 * (latent - f.saved);
+            uint tailBytes = payload + f.saved - latent;
+            uint stride = (f.residual & 4u) != 0 ? 2 : 4;
+            if (tailBytes == 0) return f.residual == 0;
+            if (f.residual < 8)
+            {
+                f.corrections = tailBytes / stride;
+                return tailBytes % stride == 0 && f.corrections <= f.count;
+            }
+            uint maskSize = (f.count + 7) / 8;
+            if (f.count > 64 || maskSize >= tailBytes) return false;
+            f.jointMask.x = TNMCBits(v.origin, f.tail, min(32u,maskSize * 8));
+            if (maskSize > 4) f.jointMask.y = TNMCBits(v.origin, f.tail + 32, maskSize * 8 - 32);
+            if ((f.count & 31u) != 0 && (f.jointMask[f.count >> 5] >> (f.count & 31u)) != 0) return false;
+            f.corrections = countbits(f.jointMask.x) + countbits(f.jointMask.y);
+            f.tail += 8 * maskSize;
+            return maskSize + (f.corrections * (8 * stride - 6) + 7) / 8 == tailBytes;
+        }
         f.saved = (net.y - payload) & 3u;
         if (net.w != info.w || net.y < f.saved || payload + f.saved < net.y ||
             (f.saved > 0 && (net.x + 3) / 4 < f.saved + 2)) return false;
@@ -215,7 +277,7 @@ bool TNMCNeural(TNMCFieldView f, uint element, out uint4 result)
     float step = 0;
     [loop] for (uint g = 0; g < groups; g++)
     {
-        uint2 layout = (uint2)_TNMCSchema.Load(int3(1 + g, f.network, 0)).xy;
+        uint2 layout = (uint2)_TNMCSchema.Load(int3(1 + g + f.profile * groups, f.network, 0)).xy;
         if ((g & 3u) == 0)
         {
             uint scale = scaleBase + TNMCBits(f.origin, scaleStart + (g / 4) * scaleBits, scaleBits);
@@ -250,6 +312,57 @@ bool TNMCNeural(TNMCFieldView f, uint element, out uint4 result)
     }
     result = asuint(decoded);
     if (!all(isfinite(decoded))) return false;
+    if (f.mode == 11)
+    {
+        if (f.corrections == 0) return true;
+        bool narrow = (f.residual & 4u) != 0;
+        uint width = narrow ? 10 : 26;
+        uint at = f.tail;
+        if (f.residual >= 8)
+        {
+            uint word = f.jointMask[element >> 5];
+            uint flag = 1u << (element & 31u);
+            if ((word & flag) == 0) return true;
+            uint rank = countbits(word & (flag - 1)) + (element < 32 ? 0 : countbits(f.jointMask.x));
+            at += rank * width;
+        }
+        else
+        {
+            uint lo = 0, hi = f.corrections;
+            [loop] while (lo < hi)
+            {
+                uint mid = (lo + hi) >> 1;
+                if (TNMCBits(f.origin, at + mid * (width + 6), 6) < element) lo = mid + 1;
+                else hi = mid;
+            }
+            if (lo == f.corrections) return true;
+            at += lo * (width + 6);
+            if (TNMCBits(f.origin, at, 6) != element) return true;
+            at += 6;
+        }
+        uint token = TNMCBits(f.origin, at, width);
+        float3 v = 0;
+        if (narrow)
+        {
+            uint3 code = (token >> uint3(0,3,6)) & 7u;
+            if (any(code == 7)) return false;
+            float unit = _TNMCSchema.Load(int3(2 + 4 * groups,f.network,0)).x;
+            v = ((float3)code - 3) * (unit * (token >= 512 ? .5 : .25));
+        }
+        else
+        {
+            uint3 code = (token >> uint3(2,10,18)) & 255u;
+            if (any(code == 0)) return false;
+            uint band = token & 3u;
+            float range = band == 0 ? 0.015625 : band == 1 ? 0.125 : band == 2 ? 0.5 : 4;
+            v = ((float3)code - 128) * (range / 508);
+        }
+        float s = dot(v, v);
+        float4 q = float4(2 * v, 1 - s) / (1 + s);
+        result = asuint(float4(decoded.w * q.xyz + q.w * decoded.xyz + cross(decoded.xyz, q.xyz),
+                               decoded.w * q.w - dot(decoded.xyz, q.xyz)));
+        return true;
+    }
     if (f.mode == 10)
     {
         bool found = false;
@@ -306,7 +419,7 @@ bool TNMCTryReadBits(TNMCFieldView f, uint element, out uint4 result)
 {
     result = 0;
     if (element >= f.count) return false;
-    [branch] if (f.mode == 9 || f.mode == 10) return TNMCNeural(f, element, result);
+    [branch] if (f.mode >= 9 && f.mode <= 11) return TNMCNeural(f, element, result);
     uint bit = f.bit;
     if (f.mode == 0) bit += element * f.stride * 8;
     if (f.mode == 2)

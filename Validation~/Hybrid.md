@@ -122,3 +122,40 @@ because its independent writer does not implement their checks.
 
 Decision: preserve legacy scalar semantics by default. Test actual shader
 and VM paths separately; schema choice alone does not exercise either.
+
+## Phase 5: runtime
+
+Windows x64 Mono, phase5kernel, 2,048 samples after 64 warmups.
+Bounded Linear128 median/P95: encode 49.5/73.7 us, decode 16.4/25.2 us;
+zero managed allocation inside the measured calls. Median passes 60/20 us,
+P95 does not. The original compact/1 path measured 46.7/16.2 us median.
+The 92x153 / 153x92 dense kernels measured 8.7/8.9 us packed FP32,
+117.0/120.3 us System.Numerics.Vector (hardware acceleration false),
+12.9/12.6 us scalar INT8 (symmetric row scales and per-input scale).
+These last two are microbenchmarks on a fixed sinusoid, not motion error
+tests. Keep packed FP32 on this target. No plugin dependency.
+
+Run the [GPU benchmark](TNMC3.md) with BoundedLinear128.gpu and
+StressLinear128.gpu from the same -tnmcBenchmark invocation. D3D11
+timestamps, 256 rows of 51 independent rotations, median/P95 in us:
+
+| GPU | Original Linear128 | Bounded Adaptive | Mixed profiles and stress |
+| --- | ---: | ---: | ---: |
+| Intel UHD 770 | 248.42 / 249.95 | 270.21 / 271.65 | 291.74 / 292.85 |
+| RTX 4090 | 4.74 / 4.86 | 5.12 / 5.24 | 5.86 / 5.89 |
+
+Maximum component difference from the CPU reference 2.98e-7. Measures the
+decoder shader only, excluding transfers, CRC, skinning and VRChat. The
+0.3 ms normal target passed, not the .2 ms stretch goal. Unity Player
+also exercised animator rebind, numeric inference/escapes and CRC.
+
+For the optional bridge set TNMC_GPU_FIXTURE to the absolute path to
+BoundedLinear128.gpu and run Integration~/Run.ps1 -Worlds after preparation.
+Native Editor and Player: 180 frames each. Worlds 3.10.4-beta.2: UdonSharp
+compile, VM, 15 portable types and 256 bounded envelopes passed; 768
+invalid inputs rejected. No neural math in Udon, no live VRChat client
+measurement. The baked ID/length and CRC do not validate token semantics.
+
+Decision: retain opt-in bounded decoding, not a default format migration.
+Evaluate entropy, learned corrections and loss changes offline before
+enlarging the decoder or adding dependencies.

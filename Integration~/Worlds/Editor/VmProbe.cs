@@ -273,6 +273,37 @@ public static class VmProbe
         if (Get<int>("receivedPackets") != 1 || Get<int>("invalidPackets") != 1)
             throw new Exception("Compact CRC or envelope check failed");
         Debug.Log("TNMC VM compact PASS");
+        string fixture = System.Environment.GetEnvironmentVariable("TNMC_GPU_FIXTURE");
+        if (!string.IsNullOrEmpty(fixture))
+        {
+            using var file = new System.IO.BinaryReader(System.IO.File.OpenRead(fixture));
+            int width = file.ReadInt32(), height = file.ReadInt32();
+            int joints = file.ReadInt32(), rows = file.ReadInt32(), stride = file.ReadInt32();
+            var pixels = file.ReadBytes(checked(width * height * 16));
+            int HashWord(int start) => (int)BitConverter.ToSingle(pixels, start) |
+                ((int)BitConverter.ToSingle(pixels, start + 4) << 16);
+            if (BitConverter.ToSingle(pixels, 24 * 16 + 4) != 2) throw new Exception("Expected compact/2");
+            Set("compactEnvelope", new[] { HashWord(0), HashWord(8),
+                (int)BitConverter.ToSingle(pixels, 24 * 16 + 12), (int)BitConverter.ToSingle(pixels, 24) });
+            Call("ResetReceiveState");
+            for (int i = 0; i < rows; i++)
+            {
+                int poseSize = file.ReadInt32();
+                var pose = file.ReadBytes(poseSize);
+                file.BaseStream.Position += stride - poseSize + joints * 16;
+                Set("incoming", pose);
+                Call("OnTSMPVariableReceived");
+                pose[8] ^= 1;
+                Call("OnTSMPVariableReceived");
+                pose[0] ^= 1;
+                Call("OnTSMPVariableReceived");
+                Set("incoming", new byte[12]);
+                Call("OnTSMPVariableReceived");
+            }
+            if (Get<int>("receivedPackets") != rows || Get<int>("invalidPackets") != rows * 3)
+                throw new Exception("Compact/2 VM envelope mismatch");
+            Debug.Log("TNMC VM bounded PASS frames=" + rows);
+        }
         Debug.Log("TNMC VM PASS client bytes=" + program.ByteCode.Length);
         UnityEngine.Object.DestroyImmediate(backing.gameObject);
     }

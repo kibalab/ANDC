@@ -124,7 +124,7 @@ Packets do not reference a previous frame. Preserve the returned length; a
 padded buffer is not a packet.
 
 For Humanoid motion, assign the same adaptive `.tnmc` to both
-`TNMCHumanoid` components and enable **Use Compact**. Match the correction
+`TNMCHumanoid` components and enable **Compact Layout**. Match the correction
 threshold. The importer exposes the original weights as a vector subasset;
 the model file and bone order do not change. After `Bind()`, use
 `CompactSchema` for the shader layout. For direct access:
@@ -180,14 +180,14 @@ python Packages/com.kibalab.tnmc/Tools~/train.py train.tnposes Linear128.tnmc --
 
 1. Import the same file at both endpoints. Check **Decoder: Linear** on
    the model. The TNM2 label is the model container, not the wire format.
-2. Enable **Use Compact** on both Humanoid components. For a GPU reader,
+2. Enable **Compact Layout** on both Humanoid components. For a GPU reader,
    export the TNMC3 layout again from the matching profile. The fingerprint
    changes with the weights. A previously exported layout for an unchanged
    model remains readable; re-export to enable the linear shader shortcut.
 3. Check angular error and hand/foot positions on other clips. Compare the
    [measured costs](../../../Validation~/TNMC3.md#linear-motion) with your
-   actual budget. Compact does not guarantee an error bound. Use a standard
-   ErrorBounded array if an occasional larger packet is preferable.
+   actual budget. Compact/1 limits correction count, not angular error.
+   Choose [Bounded Compact](#bounded-compact) to check each joint instead.
 
 For a rotation array without the Humanoid component, use
 `train_vectors.py --rotations --linear` with the normal input, output,
@@ -318,3 +318,102 @@ representing signed coordinates biased by 128. Multiply each unbiased
 coordinate by the band's range (1/64, 1/8, 1/2 or 4) divided by 127.
 For v = coordinates / 4 the correction quaternion is
 `(2v, 1 - dot(v,v)) / (1 + dot(v,v))`. Post-multiply the predicted rotation.
+
+## Bounded Compact
+
+Enable **Compact Layout** and **Bounded Error** at both ends. Match the
+model, field order and angular tolerance. Bind the component before reading
+`CompactSchema`. For GPU access, export the matching Gpu schema again.
+Neither the model file nor older packets change. A v1 receiver cannot
+read v2. Hips position is lossless, Hips rotation uses at least 18 bits
+per stored component, and the final array contains at most 64 rotations.
+A joint bound is not a bound on end-effector position.
+
+```csharp
+var schema = TNMCSchema.BoundedPose(model.VectorModel, .25f);
+var tx = new TNMCStream(schema) { Search = PoseSearch.Adaptive };
+var frame = new TNMCFrame(schema);
+var packet = new byte[schema.MaxPacketSize];
+if (frame.TrySet(0, hips.localPosition) && frame.TrySet(1, hips.localRotation) &&
+    frame.TrySetArray(2, rotations) && tx.TryEncode(frame, packet, out int length))
+    Send(packet, length);
+```
+
+Send only the returned bytes. To apply a hard limit call
+`TryEncode(frame, packet, 0, limit, out length)`. On failure length is
+zero, the destination is unchanged and the caller must not send stale data.
+On the component, zero **Packet Limit** means use the supplied buffer length.
+Check **Rejected Frames**. A 51-joint preset may require 857 bytes for
+an entire raw frame, not 128. Ordinary timestamps and routing are external.
+
+Adaptive chooses a single profile from current latent amplitudes and
+decoder weights, using Standard for nonlinear models. FitBudget retries
+only if necessary. Smallest tries all four schedules. Standard, Compact,
+Lean and Fine force one schedule, not a hard length or a quality preset.
+The sender decodes the quantized bytes and checks actual angular error,
+reserving 0.00025 degrees on neural corrections for numeric differences.
+For strict reproducibility use the CPU reader. GPU arithmetic can vary
+across devices. Never treat the shader's random access as packet validation:
+verify CRC and trust only a validated source.
+
+For numeric arrays choose `TNMCSchema.BoundedCompact(target, fields)`
+with a final full tensor and matching ErrorBounded model. Compact/2
+requires all fixed fields and exactly one final model. No FixedBudget
+fields, optional values or Udon CPU inference. For user-defined structs
+use one named field per value, not an in-memory struct dump.
+
+### Error metrics
+
+Cpu and Gpu schemas support ErrorBounded numeric metrics. Component
+(default) checks absolute error per float. Relative checks
+`abs(decoded - x) <= max(absoluteFloor, tolerance * abs(x))`; zero has
+to reconstruct exactly when the floor is zero. Euclidean limits the
+length of each Vector2/3 error or the entire Float32Array error. A
+conservative per-component allowance uses tolerance / sqrt(N), with N
+based on capacity. Relative and Euclidean change the schema ID. Portable
+does not support those policies. Rotations use shortest-arc degrees.
+
+Use Float32Array capacity 4 for `TrySetColor` / `TryGetColor` (RGBA,
+no color-space conversion), or 16 for `TrySetMatrix` / `TryGetMatrix`
+(column-major, Euclidean becomes Frobenius). For a lossless field only,
+`TrySetMatrix(index, value, true)` may write 10 floats (position xyz,
+rotation xyzw, scale xyz) if reassembly matches bit for bit on the sender.
+Otherwise it writes all 16, including shear. Keep this off if consumers
+require 16 values or bitwise matrix equality across platforms.
+
+### Compact/2 wire format
+
+Little endian, low bits first, no inter-frame state. Schema domain
+`TNM3/compact/2`. No changes to TSMP framing.
+
+| Offset | Bytes | Content |
+| --- | ---: | --- |
+| 0 | 8 | Schema fingerprint |
+| 8 | 1 | Control |
+| 9 | F | Fixed fields in order, byte-padded |
+| 9 + F | variable | Final array, full capacity |
+| length - 4 | 4 | IEEE CRC32 over all preceding bytes |
+
+For the .25 degree pose preset F = 19 (Hips xyz at 9..20 and rotation at
+21..27). Control 16 selects packed values, 20 raw array, 24 raw fixed
+fields plus raw array (booleans remain one bit). In the last case F uses
+raw widths. Otherwise bits 7 and 4 are zero, bits 6..5 are profile,
+bit 3 selects mask, bit 2 narrow correction, bits 1..0 scale savings S.
+Numeric neural arrays use control 0 and standard neural data followed by
+sorted uint16 index + float32 replacement pairs until CRC.
+
+Rotation profiles 0..3 are Standard, Compact, Lean, Fine. Standard uses
+the original 4-byte-aligned latent size. Compact reduces the last eight
+four-lane widths by one; Lean reduces every width by one; Fine increases
+every width by one. Clamp widths to [2,12]. Alternate latent sizes round
+up to one byte. Apply the same exponent packing as compact/1, removing S
+bytes. Remaining bytes before CRC are corrections.
+
+Sparse: strictly ascending 6-bit indices each followed by a 10- or
+26-bit token. Mask: ceil(joints/8) bytes, least significant bit first,
+then one token per set bit in index order, zero high padding. Narrow
+tokens contain three 3-bit axes biased by 3 (7 invalid) and one scale
+bit. Multiply signed axes by clamp(tolerance - .00025, 0, 180) times
+pi/360, doubled if scale is set. Wide tokens use the compact/1 band and
+three signed biased bytes. Apply the compact/1 quaternion formula to
+either. No corrections means both correction flags are clear.

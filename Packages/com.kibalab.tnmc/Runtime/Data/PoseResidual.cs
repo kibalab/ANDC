@@ -17,8 +17,10 @@ namespace K13A.TNMC
             _tokens = new byte[4 * joints];
             double angle = Math.Clamp(tolerance - .00025, 0, 180);
             _limit = (float)Math.Pow(Math.Tan(angle * Math.PI / 360), 2);
-            _step = (float)(angle * Math.PI / 360);
+            _step = Step(tolerance);
         }
+
+        internal static float Step(float tolerance) => (float)(Math.Clamp(tolerance - .00025, 0, 180) * Math.PI / 360);
 
         private bool Within(Quaternion q) =>
             q.x * q.x + q.y * q.y + q.z * q.z <= _limit * q.w * q.w;

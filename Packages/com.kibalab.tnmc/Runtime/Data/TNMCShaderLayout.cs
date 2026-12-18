@@ -15,6 +15,7 @@ namespace K13A.TNMC
                 var model = layout.Field.model;
                 if (!model) continue;
                 width = Math.Max(width, 1 + model.LatentSize / 2);
+                if (schema.Profiles != null) width = Math.Max(width, model.LatentSize + 3);
                 height += 1 + model.Features;
             }
             if (height > SystemInfo.maxTextureSize)
@@ -30,7 +31,12 @@ namespace K13A.TNMC
                 int row = width * (i + 1);
                 pixels[row] = new Color((int)l.Field.type, (int)l.Scalar, l.Stride, l.Size);
                 pixels[row + 1] = new Color(l.Column + 1, l.Field.minimum, l.Field.maximum, l.Field.model ? network : 0);
-                if (l.Field.model) network = PackNetwork(pixels, width, network, l.Field.model);
+                if (l.Field.model)
+                {
+                    if (schema.Profiles != null)
+                        PackProfiles(pixels, width * network, schema.Profiles, l.Field.tolerance);
+                    network = PackNetwork(pixels, width, network, l.Field.model);
+                }
             }
             for (int cap = 2; cap <= 25; cap++)
             {
@@ -46,7 +52,8 @@ namespace K13A.TNMC
                     pixels[row + cap] = new Color(bit, bits, size, step);
                     if (!l.Variable) bit += size;
                 }
-                pixels[cap] = new Color((bit + 7) / 8, schema.IsCompact ? 1 : 0, schema.MaxCorrections, 0);
+                pixels[cap] = new Color((bit + 7) / 8, schema.IsBoundedCompact ? 2 : schema.IsCompact ? 1 : 0,
+                    schema.MaxCorrections, schema.IsBoundedCompact ? schema.MinPacketSize : 0);
             }
             var texture = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
             {
@@ -57,6 +64,25 @@ namespace K13A.TNMC
             texture.SetPixels(pixels);
             texture.Apply(false, true);
             return texture;
+        }
+
+        private static void PackProfiles(Color[] pixels, int row, LatentLayout[] profiles, float tolerance)
+        {
+            int groups = profiles[0].Widths.Length;
+            var sizes = new Color();
+            for (int i = 0; i < profiles.Length; i++)
+            {
+                sizes[i] = profiles[i].Size;
+                int bit = 8 * ((groups + 3) / 4);
+                for (int g = 0; g < groups; g++)
+                {
+                    int bits = profiles[i].Widths[g];
+                    pixels[row + 1 + i * groups + g] = new Color(bit, bits, 0, 0);
+                    bit += 4 * bits;
+                }
+            }
+            pixels[row + 1 + 4 * groups] = sizes;
+            pixels[row + 2 + 4 * groups] = new Color(PoseResidual.Step(tolerance), 0, 0, 0);
         }
 
         private static int PackNetwork(Color[] pixels, int width, int row, TNMCVectorModel model)

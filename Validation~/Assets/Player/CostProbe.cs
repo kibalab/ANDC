@@ -14,6 +14,7 @@ public static class CostProbe
 
     public static void Run(TNMCModel[] models, string results)
     {
+        KernelProbe.Run(results);
         using var file = new BinaryReader(File.OpenRead(Path.Combine(results, "holdout.tnposes")));
         if (file.ReadUInt32() != 0x31504e54) throw new InvalidDataException("Expected TNP1");
         byte[] ids = file.ReadBytes(file.ReadInt32());
@@ -26,23 +27,30 @@ public static class CostProbe
             for (int i = 0; i < ids.Length; i++)
                 if (ids[i] != (int)model.Joint(i)) throw new Exception("Bone order mismatch");
             Measure(model, source, results);
+            if (model.name == "Linear128")
+            {
+                Measure(model, source, results, "Bounded");
+                Measure(model, source, results, "Stress");
+            }
         }
     }
 
-    private static void Measure(TNMCModel model, ReadOnlySpan<Quaternion> poses, string results)
+    private static void Measure(TNMCModel model, ReadOnlySpan<Quaternion> poses, string results, string variant = "")
     {
-        var schema = TNMCSchema.CompactPose(model.VectorModel, model.MaxCorrections);
+        var schema = variant.Length == 0 ? TNMCSchema.CompactPose(model.VectorModel, model.MaxCorrections)
+            : TNMCSchema.BoundedPose(model.VectorModel);
         var codec = new TNMCStream(schema);
         var legacy = new TNMCCodec(model);
         var frame = new TNMCFrame(schema);
         var read = new TNMCFrame(schema);
-        var bytes = new byte[model.PacketSize];
+        var baseline = new byte[model.PacketSize];
+        var bytes = new byte[(schema.MaxPacketSize + 3) & ~3];
         var input = new Quaternion[model.JointCount];
         var output = new Quaternion[input.Length];
         var timings = new long[4][];
         for (int i = 0; i < 4; i++) timings[i] = new long[SampleCount];
         long gc = 0;
-        using var writer = new BinaryWriter(File.Create(Path.Combine(results, model.name + ".gpu")));
+        using var writer = new BinaryWriter(File.Create(Path.Combine(results, variant + model.name + ".gpu")));
         Texture2D layout = TNMCShaderLayout.Create(schema);
         var request = AsyncGPUReadback.Request(layout, 0);
         request.WaitForCompletion();
@@ -58,13 +66,20 @@ public static class CostProbe
         {
             int index = Math.Max(0, i) * (poses.Length / input.Length) / SampleCount;
             poses.Slice(index * input.Length, input.Length).CopyTo(input);
+            if (variant == "Stress")
+            {
+                int row = Math.Max(0, i) / (SampleCount / Rows);
+                codec.Search = (PoseSearch)(row % 4);
+                if (row % 7 == 0) input[row % input.Length] *= Quaternion.Euler(0, 60, 0);
+                else if (row % 5 == 0) input[4] *= Quaternion.Euler(0, 4, 0);
+            }
             var pos = new Vector3(2.5f, 1.125f, i / 32f);
             var root = Quaternion.Euler(0, i, 15);
             long initial = GC.GetAllocatedBytesForCurrentThread();
             long a = Stopwatch.GetTimestamp();
-            if (!legacy.TryEncode(pos, root, input, bytes, out int size)) throw new Exception("Legacy encode");
+            if (!legacy.TryEncode(pos, root, input, baseline, out int size)) throw new Exception("Legacy encode");
             long b = Stopwatch.GetTimestamp();
-            if (!legacy.TryDecode(bytes, size, output, out Vector3 p, out Quaternion q)) throw new Exception("Legacy decode");
+            if (!legacy.TryDecode(baseline, size, output, out Vector3 p, out Quaternion q)) throw new Exception("Legacy decode");
             long c = Stopwatch.GetTimestamp();
             if (!frame.TrySet(0, pos) || !frame.TrySet(1, root) || !frame.TrySetArray(2, input) ||
                 !codec.TryEncode(frame, bytes, out size)) throw new Exception("Compact encode");
@@ -85,7 +100,7 @@ public static class CostProbe
             writer.Write(MemoryMarshal.AsBytes(output.AsSpan()));
         }
         if (gc != 0) throw new Exception("Codec allocated " + gc);
-        string result = "TNMC COST " + model.name;
+        string result = "TNMC COST " + variant + model.name;
         foreach (long[] series in timings)
         {
             Array.Sort(series);

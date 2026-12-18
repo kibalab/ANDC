@@ -44,6 +44,9 @@ public sealed class PlayerProbe : MonoBehaviour
                 using var probe = new NeuralProbe(dataShader, lights);
                 probe.Lights();
                 probe.Report();
+                using var numeric = new NeuralProbe(dataShader, lights, -1, true);
+                numeric.Lights();
+                numeric.Report();
             }
             foreach (var model in models) Exercise(model);
             Application.Quit(0);
@@ -77,6 +80,7 @@ public sealed class PlayerProbe : MonoBehaviour
         var bytes = new byte[model.PacketSize];
         var vector = model.VectorModel;
         using var compact = vector ? new NeuralProbe(dataShader, vector, model.MaxCorrections) : null;
+        using var bounded = vector ? new NeuralProbe(dataShader, vector, 0, true) : null;
         var rotations = new Quaternion[model.JointCount];
         var material = new Material(shader);
         material.SetTexture("_TNMCWeights", model.DecoderTexture);
@@ -110,6 +114,7 @@ public sealed class PlayerProbe : MonoBehaviour
                 for (int i = 0; i < rotations.Length; i++)
                     rotations[i] = source.GetBoneTransform(model.Joint(i)).localRotation;
                 compact.Pose(rotations);
+                bounded.Pose(rotations);
             }
             if (frame == 0) start = wrist.rotation;
             travel = Mathf.Max(travel, Quaternion.Angle(start, wrist.rotation));
@@ -133,12 +138,20 @@ public sealed class PlayerProbe : MonoBehaviour
         }
         if (travel < 1f) throw new Exception("Wrist did not move");
         compact?.Report();
+        bounded?.Report();
         if (vector)
         {
             sender.useCompact = receiver.useCompact = true;
             if (!sender.TryEncode(bytes, out int n) || n > sender.CompactSchema.MaxPacketSize ||
                 !receiver.TryApply(bytes, n) || receiver.CompactSchema.Fingerprint != sender.CompactSchema.Fingerprint)
                 throw new Exception("Compact humanoid binding failed");
+            sender.bounded = receiver.bounded = true;
+            sender.byteBudget = 4;
+            if (sender.TryEncode(bytes, out n) || sender.RejectedFrames != 1) throw new Exception("Pose budget");
+            sender.byteBudget = 0;
+            var big = new byte[sender.CompactSchema.MaxPacketSize];
+            if (!sender.TryEncode(big, out n) || n != sender.LastEncodedBytes || !receiver.TryApply(big, n))
+                throw new Exception("Bounded pose binding");
             sender.useCompact = receiver.useCompact = false;
             if (!sender.TryEncode(bytes, out n) || !receiver.TryApply(bytes, n))
                 throw new Exception("Legacy humanoid rebinding failed");

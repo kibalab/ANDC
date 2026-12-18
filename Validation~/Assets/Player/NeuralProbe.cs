@@ -26,13 +26,16 @@ public sealed class NeuralProbe : IDisposable
     private float _worst, _gpuWorst;
     private long _bytes, _send, _apply;
 
-    public NeuralProbe(Shader shader, TNMCVectorModel model, int slots = -1)
+    public NeuralProbe(Shader shader, TNMCVectorModel model, int slots = -1, bool bounded = false)
     {
         _model = model;
         _compact = slots >= 0;
         var type = model.Rotations ? FieldType.QuaternionArray : FieldType.Float32Array;
         int count = model.InputBytes / (model.Rotations ? 16 : 4);
-        var schema = _compact ? TNMCSchema.CompactPose(model, slots) :
+        var schema = bounded ? model.Rotations ? TNMCSchema.BoundedPose(model) :
+            TNMCSchema.BoundedCompact(DecoderTarget.Gpu, new TNMCField("values", type, count)
+                { policy = CompressionPolicy.ErrorBounded, tolerance = .002f, model = model }) :
+            _compact ? TNMCSchema.CompactPose(model, slots) :
             new TNMCSchema(DecoderTarget.Gpu, new TNMCField("values", type, count)
         {
             policy = CompressionPolicy.ErrorBounded, tolerance = model.Rotations ? 1.5f : 0.002f, model = model
@@ -73,12 +76,17 @@ public sealed class NeuralProbe : IDisposable
         _max = Math.Max(_max, size);
         _bytes += size;
         _frames++;
-        if (_compact || _buffer[18] == (byte)BlockMode.Neural)
+        if (_input.Schema.IsBoundedCompact ? (_buffer[8] & 16) == 0 : _compact || _buffer[18] == (byte)BlockMode.Neural)
         {
             _inferred++;
             if (size > (_compact ? 31 : 25) + _model.LatentBytes) _escapes++;
         }
         if (!gpu) return null;
+        if (_input.Schema.IsBoundedCompact && !_compact)
+        {
+            _material.SetInteger("_PacketBytes", size);
+            _material.SetInteger("_Field", 0);
+        }
         if (_compact)
         {
             if (_firstSize == 0)
@@ -146,6 +154,7 @@ public sealed class NeuralProbe : IDisposable
             var delta = Quaternion.Inverse(source[i]) * q;
             float error = 2f * Mathf.Rad2Deg * Mathf.Atan2(new Vector3(delta.x, delta.y, delta.z).magnitude, Mathf.Abs(delta.w));
             if (!_compact && !(error <= 1.50001f)) throw new Exception("Angular bound " + error);
+            if (_input.Schema.IsBoundedCompact && !(error <= .25f)) throw new Exception("Bounded angle " + error);
             Track(error);
             if (gpu != null)
             {
