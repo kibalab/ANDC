@@ -31,7 +31,7 @@ namespace K13A.TNMC
             return bytes;
         }
 
-        internal static bool Unpack(byte[] packet, int p, int saved, int count, byte[] result)
+        internal static bool Unpack(byte[] packet, int p, int saved, int count, byte[] result, int size)
         {
             if (count < saved + 2 || packet[p] == 0) return false;
             int width = 8 * (count - saved - 1) / count;
@@ -42,7 +42,7 @@ namespace K13A.TNMC
                 if (value > 255) return false;
                 result[i] = (byte)value;
             }
-            Buffer.BlockCopy(packet, p + count - saved, result, count, result.Length - count);
+            Buffer.BlockCopy(packet, p + count - saved, result, count, size - count);
             return true;
         }
     }

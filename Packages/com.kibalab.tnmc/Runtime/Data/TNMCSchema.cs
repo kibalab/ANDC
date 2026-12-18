@@ -133,6 +133,7 @@ namespace K13A.TNMC
         public int MaxCorrections { get; }
         internal int CompactStart => IsBoundedCompact ? 9 : 8;
         internal int CompactBody => CompactStart + (FixedBits[24] + 7) / 8;
+        internal LatentLayout[] Profiles { get; }
         public TNMCField this[int index] => Fields[index].Field;
 
         public TNMCSchema(params TNMCField[] fields) : this(DecoderTarget.Cpu, fields) { }
@@ -252,6 +253,15 @@ namespace K13A.TNMC
                 int packed = (last.ScalarBits(24) * last.Field.capacity + 7) / 8;
                 int scales = (last.Field.model.LatentSize + 15) / 16;
                 int latent = last.Field.model.LatentBytes - Math.Clamp(scales - 2, 0, 3);
+                if (last.Scalar == FieldType.Quaternion)
+                {
+                    Profiles = new LatentLayout[4];
+                    for (int i = 0; i < Profiles.Length; i++)
+                    {
+                        Profiles[i] = new LatentLayout(last.Field.model, i);
+                        latent = Math.Min(latent, Profiles[i].Size - Math.Clamp(scales - 2, 0, 3));
+                    }
+                }
                 MinPacketSize = CompactBody + Math.Min(packed, latent) + 4;
                 MaxPacketSize = CompactStart + (RawFixedBits + 7) / 8 + last.Size + 4;
             }

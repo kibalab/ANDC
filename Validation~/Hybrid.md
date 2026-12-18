@@ -83,3 +83,28 @@ Decision: keep both widths and the mask. 1,886 holdout frames exceed
 128 B; the average fits but 84.84% saved is below 85%. Try a different
 latent width on the same weights; do not assume a smaller latent reduces
 the packet after corrections.
+
+## Phase 3: latent selection
+
+Same weights, four width schedules. Profile 0 preserves the model; 1
+subtracts one bit in the final eight groups, 2 subtracts one everywhere,
+3 adds one everywhere. Clamp each to 2..12. Alternate schedules use
+byte-aligned payloads. Adaptive estimates linear-model RMS using per-group
+quantizer variance and decoder column energy. It selects once, then
+verifies; it does not predict the error bound itself.
+
+| Holdout | Mean / P95 / max B | Above 128 B | Mean degrees | Median us, write/read |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 127.98 / 144 / 158 | 1886 | .08742 | 49.3 / 16.6 |
+| Compact | 128.42 / 154 / 214 | 2166 | .09813 | 49.9 / 16.8 |
+| Lean | 138.66 / 161 / 243 | 4404 | .10335 | 53.1 / 17.8 |
+| Fine | 134.52 / 135 / 141 | 5920 | .05072 | 48.1 / 16.4 |
+| Smallest | 124.54 / 135 / 141 | 1679 | .09294 | 120.2 / 16.7 |
+| Adaptive | 126.13 / 135 / 145 | 1941 | .08291 | 49.4 / 16.3 |
+
+Adaptive Challenge: 123.58 B, peak .24975 degrees. Zero violations in
+the full study. Select Adaptive by default for bounded linear models.
+FitBudget tries Standard then other feasible profiles until one fits,
+without exceeding the supplied budget. Smallest searches all four,
+including costly cases, and is not the real-time default. Neither means
+every frame fits. Continue with non-pose policies separately.

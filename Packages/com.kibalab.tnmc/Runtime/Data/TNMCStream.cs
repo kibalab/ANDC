@@ -13,6 +13,7 @@ namespace K13A.TNMC
         private readonly BlockCodec _blocks;
         private readonly VectorPredictor _compactVector;
         private readonly BoundedBlock _bounded;
+        public PoseSearch Search { get; set; } = PoseSearch.Adaptive;
 
         public TNMCStream(TNMCSchema schema)
         {
@@ -23,7 +24,7 @@ namespace K13A.TNMC
             {
                 Wire.Put32(_packet, 0, (uint)schema.Fingerprint);
                 Wire.Put32(_packet, 4, (uint)(schema.Fingerprint >> 32));
-                if (schema.IsBoundedCompact) _bounded = new BoundedBlock(schema.Fields[schema.Count - 1]);
+                if (schema.IsBoundedCompact) _bounded = new BoundedBlock(schema);
                 else if (schema.Columns != 0)
                     _compactVector = new VectorPredictor(schema.Fields[schema.Count - 1], true, schema.MaxCorrections);
                 return;
@@ -44,7 +45,7 @@ namespace K13A.TNMC
             written = 0;
             if (source?.Schema != _schema || packet == null || offset < 0 || budget < _schema.MinPacketSize ||
                 offset > packet.Length - budget) return false;
-            int length = _schema.IsCompact ? EncodeCompact(source) : Encode(source);
+            int length = _schema.IsCompact ? EncodeCompact(source, budget) : Encode(source);
             if (length == 0) return false;
             if (length > budget)
             {
@@ -60,7 +61,7 @@ namespace K13A.TNMC
             return true;
         }
 
-        private int EncodeCompact(TNMCFrame source)
+        private int EncodeCompact(TNMCFrame source, int budget)
         {
             for (int i = 0; i < _schema.Count; i++)
                 if (source.Lengths[i] != _schema.Fields[i].Size) return 0;
@@ -73,7 +74,7 @@ namespace K13A.TNMC
             int p = _schema.CompactBody;
             if (_bounded != null)
             {
-                int n = _bounded.Encode(source.Data, _packet, p);
+                int n = _bounded.Encode(source.Data, _packet, p, budget - p - 4, Search);
                 return n == 0 ? 0 : p + n + 4;
             }
             if (_compactVector == null) return p + 4;

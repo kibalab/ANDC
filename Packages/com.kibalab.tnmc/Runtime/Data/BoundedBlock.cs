@@ -18,14 +18,22 @@ namespace K13A.TNMC
         private readonly int _latentBytes;
         private readonly bool _rotation;
 
-        internal BoundedBlock(in Layout layout)
+        private readonly LatentLayout[] _profiles;
+        private readonly byte[] _candidate;
+        private readonly float[] _input;
+
+        internal BoundedBlock(TNMCSchema schema)
         {
+            ref readonly var layout = ref schema.Fields[schema.Count - 1];
             _layout = layout;
-            _predictor = new VectorPredictor(layout, true);
+            _profiles = schema.Profiles;
+            _predictor = new VectorPredictor(layout, true, 0, _profiles?[3].Size ?? 0);
             _packedBytes = (layout.ScalarBits(24) * layout.Field.capacity + 7) / 8;
             _latentBytes = layout.Field.model.LatentBytes;
             _rotation = layout.Scalar == FieldType.Quaternion;
             if (!_rotation) return;
+            _input = new float[layout.Field.model.LatentSize];
+            _candidate = new byte[layout.Size];
             _preview = new byte[layout.Size];
             _residual = new PoseResidual(layout.Field.capacity, layout.Field.tolerance);
         }
@@ -55,13 +63,13 @@ namespace K13A.TNMC
             return true;
         }
 
-        internal int Encode(byte[] data, byte[] packet, int p)
+        internal int Encode(byte[] data, byte[] packet, int p, int budget, PoseSearch search)
         {
             packet[8] = 0;
             int n = 0;
-            if (_latentBytes <= _layout.Size)
-                n = _rotation ? EncodePose(data, packet, p) :
-                    _predictor.Encode(data, _layout.Offset, packet, p, _layout.Size);
+            if (_rotation) n = EncodePose(data, packet, p, budget, search);
+            else if (_latentBytes <= _layout.Size)
+                n = _predictor.Encode(data, _layout.Offset, packet, p, _layout.Size);
             if (n > 0 && n <= _packedBytes) return n;
             if (!Valid(_layout, data)) return 0;
             int bit = p * 8;
@@ -79,16 +87,56 @@ namespace K13A.TNMC
             return WriteRaw(data, packet, p, false) ? _layout.Size : 0;
         }
 
-        private int EncodePose(byte[] data, byte[] packet, int p)
+        private PoseSearch Select()
         {
-            int bytes = _predictor.Predict(data, _layout.Offset, packet, p, _preview);
-            if (bytes == 0) return 0;
+            var model = _layout.Field.model;
+            if (!model.IsLinear) return PoseSearch.Standard;
+            var importance = model.Importance;
+            float variance = 0;
+            for (int i = 0; i < _input.Length; i += 16)
+            {
+                float peak = 0, energy = 0;
+                int end = Math.Min(i + 16, _input.Length);
+                for (int j = i; j < end; j++)
+                {
+                    int mask = (1 << model.Widths[j / 4]) - 1;
+                    peak = Math.Max(peak, 2 * Math.Abs(_input[j]) / mask);
+                    energy += importance[j];
+                }
+                variance += peak * peak * energy;
+            }
+            float rms = Mathf.Sqrt(variance / (12 * _layout.Field.capacity)) * Mathf.Rad2Deg;
+            float relative = rms / _layout.Field.tolerance;
+            if (relative > .62f) return PoseSearch.Fine;
+            if (relative < .2f) return PoseSearch.Lean;
+            return relative < .36f ? PoseSearch.Compact : PoseSearch.Standard;
+        }
+
+        private int EncodePose(byte[] data, byte[] packet, int p, int budget, PoseSearch search)
+        {
+            if (!_predictor.ProjectPose(data, _layout.Offset, _input)) return 0;
+            if (search == PoseSearch.Adaptive) search = Select();
+            if ((uint)search > (uint)PoseSearch.Smallest) return 0;
             var input = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
             var decoded = MemoryMarshal.Cast<byte, Quaternion>(_preview.AsSpan());
-            int tail = _residual.Write(input, decoded, packet, p + bytes, _packedBytes - bytes, out int mode);
-            if (tail < 0) return 0;
-            packet[8] = (byte)(mode | (_latentBytes - bytes));
-            return bytes + tail;
+            int first = (int)search < 4 ? (int)search : 0;
+            int end = (int)search < 4 ? first + 1 : 4;
+            int best = _packedBytes + 1;
+            for (int i = first; i < end; i++)
+            {
+                var profile = _profiles[i];
+                if (search == PoseSearch.FitBudget && i > 0 && profile.Size - 3 > budget) continue;
+                if (profile.Size > _candidate.Length || profile.Size - 3 >= best) continue;
+                int bytes = _predictor.Predict(_input, profile, _candidate, 0, _preview);
+                if (bytes == 0 || bytes >= best) continue;
+                int tail = _residual.Write(input, decoded, _candidate, bytes, best - bytes - 1, out int mode);
+                if (tail < 0) continue;
+                best = bytes + tail;
+                packet[8] = (byte)((i << 5) | mode | (profile.Size - bytes));
+                Buffer.BlockCopy(_candidate, 0, packet, p, best);
+                if (search == PoseSearch.FitBudget && best <= budget) break;
+            }
+            return best <= _packedBytes ? best : 0;
         }
 
         internal bool Decode(byte[] packet, byte control, int p, int end, byte[] data)
@@ -107,9 +155,11 @@ namespace K13A.TNMC
             }
             if (!_rotation)
                 return control == 0 && _predictor.Decode(packet, p, end, data, _layout.Offset) && Valid(_layout, data);
-            int start = p + _latentBytes - (control & 3);
-            if (control >= Packed || start <= p || start > end ||
-                !_predictor.Decode(packet, p, start, data, _layout.Offset, true)) return false;
+            if ((control & 0x90) != 0) return false;
+            var profile = _profiles[control >> 5];
+            int start = p + profile.Size - (control & 3);
+            if (start <= p || start > end ||
+                !_predictor.Decode(packet, p, start, data, _layout.Offset, true, profile)) return false;
             var joints = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
             return _residual.Read(joints, packet, start, end, control & 12);
         }

@@ -17,7 +17,7 @@ namespace K13A.TNMC
         private readonly float[] _original;
         private readonly byte[] _unpacked;
 
-        internal VectorPredictor(in Layout layout, bool compact = false, int slots = 0)
+        internal VectorPredictor(in Layout layout, bool compact = false, int slots = 0, int maxBytes = 0)
         {
             _layout = layout;
             _model = layout.Field.model;
@@ -25,7 +25,8 @@ namespace K13A.TNMC
             _latent = new float[2 * _model.LatentSize];
             _record = 2 + (_model.Rotations ? (layout.ScalarBits(24) + 7) / 8 : 4);
             if (!compact) return;
-            _unpacked = new byte[_model.LatentBytes];
+            _unpacked = new byte[Math.Max(maxBytes, _model.LatentBytes)];
+            if (maxBytes != 0) return;
             if (_model.Rotations)
             {
                 if (!_model.IsLinear)
@@ -130,17 +131,23 @@ namespace K13A.TNMC
             return bytes;
         }
 
-        internal int Predict(byte[] data, int start, byte[] packet, int p, byte[] predicted)
+        internal bool ProjectPose(byte[] data, int start, float[] output)
         {
-            if (!Project(data, start)) return 0;
-            _model.EncodeLayer.Run(_features, _latent);
+            if (!Project(data, start)) return false;
+            _model.EncodeLayer.Run(_features, output);
             for (int i = 0; i < _model.LatentSize; i++)
-                if (!(Math.Abs(_latent[i]) < float.PositiveInfinity)) return 0;
-            int bytes = _model.LatentBytes;
-            AdaptiveLatent.Encode(packet, p, bytes, _model.Widths, _latent, true,
+                if (!(Math.Abs(output[i]) < float.PositiveInfinity)) return false;
+            return true;
+        }
+
+        internal int Predict(float[] input, LatentLayout layout, byte[] packet, int p, byte[] predicted)
+        {
+            Array.Copy(input, _latent, input.Length);
+            int bytes = layout.Size;
+            AdaptiveLatent.Encode(packet, p, bytes, layout.Widths, _latent, true,
                 _model.IsLinear ? _model.Importance : null);
             bytes = CompactScales.Pack(packet, p, bytes, (_model.LatentSize + 15) / 16);
-            return Decode(packet, p, p + bytes, predicted, 0, true) ? bytes : 0;
+            return Decode(packet, p, p + bytes, predicted, 0, true, layout) ? bytes : 0;
         }
 
         private int EncodeRotations(ReadOnlySpan<Quaternion> joints, byte[] packet, int p, int slots)
@@ -189,19 +196,21 @@ namespace K13A.TNMC
             return bytes + 4 * count;
         }
 
-        internal bool Decode(byte[] packet, int p, int end, byte[] data, int start, bool compact = false)
+        internal bool Decode(byte[] packet, int p, int end, byte[] data, int start, bool compact = false,
+            LatentLayout profile = null)
         {
-            int saved = compact ? (_model.LatentBytes - (end - p)) & 3 : 0;
-            int bytes = _model.LatentBytes - saved;
+            int size = profile?.Size ?? _model.LatentBytes;
+            int saved = compact ? (size - (end - p)) & 3 : 0;
+            int bytes = size - saved;
             int stride = _model.Rotations ? 16 : 4;
             int count = _model.InputBytes / stride;
             int tail = end - p - bytes;
             int record = compact ? 4 : _record;
             if (tail < 0 || tail % record != 0 || tail / record > count) return false;
-            if (saved > 0 && !CompactScales.Unpack(packet, p, saved, (_model.LatentSize + 15) / 16, _unpacked))
+            if (saved > 0 && !CompactScales.Unpack(packet, p, saved, (_model.LatentSize + 15) / 16, _unpacked, size))
                 return false;
             if (!AdaptiveLatent.TryDecode(saved == 0 ? packet : _unpacked, saved == 0 ? p : 0,
-                _model.Widths, _latent) || !Reconstruct()) return false;
+                profile?.Widths ?? _model.Widths, _latent) || !Reconstruct()) return false;
             if (!_model.Rotations) Buffer.BlockCopy(_features, 0, data, start, _model.InputBytes);
             else
             {

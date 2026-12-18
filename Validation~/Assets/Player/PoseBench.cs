@@ -20,7 +20,7 @@ public sealed class PoseBench
     private readonly Quaternion _hip = Quaternion.Euler(26, -81, 35);
     private readonly FieldType _type;
 
-    private PoseBench(string name, TNMCModel model, TNMCSchema schema = null)
+    private PoseBench(string name, TNMCModel model, TNMCSchema schema = null, PoseSearch search = PoseSearch.Standard)
     {
         _model = model;
         _name = name;
@@ -31,7 +31,7 @@ public sealed class PoseBench
             return;
         }
         _type = schema[2].type;
-        _encoder = new TNMCStream(schema);
+        _encoder = new TNMCStream(schema) { Search = search };
         _decoder = new TNMCStream(schema);
         _source = new TNMCFrame(schema);
         _target = new TNMCFrame(schema);
@@ -216,7 +216,12 @@ public sealed class PoseBench
             new PoseBench("TNM2", legacy),
             new PoseBench("adaptive", legacy, TNMCSchema.CompactPose(legacy.VectorModel)),
             new PoseBench("linear", model, TNMCSchema.CompactPose(model.VectorModel)),
-            new PoseBench("bounded", model, TNMCSchema.BoundedPose(model.VectorModel))
+            new PoseBench("bounded", model, TNMCSchema.BoundedPose(model.VectorModel)),
+            new PoseBench("compact", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Compact),
+            new PoseBench("lean", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Lean),
+            new PoseBench("fine", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Fine),
+            new PoseBench("smallest", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Smallest),
+            new PoseBench("auto", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Adaptive)
         };
         string[] sets = label == "blind" ? new[] { "blind" } :
             new[] { "holdout", "challenge", "still", "micro", "fingers", "cut" };

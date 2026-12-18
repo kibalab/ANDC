@@ -24,7 +24,7 @@ public static class BoundedProbe
     public static void Run(TNMCVectorModel model, Quaternion[] pose)
     {
         var schema = TNMCSchema.BoundedPose(model);
-        var writer = new TNMCStream(schema);
+        var writer = new TNMCStream(schema) { Search = PoseSearch.Standard };
         var reader = new TNMCStream(schema);
         var src = new TNMCFrame(schema);
         var dst = new TNMCFrame(schema);
@@ -41,6 +41,13 @@ public static class BoundedProbe
         Check(reader.TryDecode(shifted, 9, n, dst));
         Array.Fill(shifted, (byte)23);
         Check(!writer.TryEncode(src, shifted, 9, n - 1, out size) && size == 0 && shifted.All(b => b == 23));
+        writer.Search = PoseSearch.Smallest;
+        Check(writer.TryEncode(src, shifted, out size) && size <= n);
+        writer.Search = PoseSearch.FitBudget;
+        Check(writer.TryEncode(src, shifted, 0, size, out int fit) && size == fit);
+        Check(reader.TryDecode(shifted, fit, dst));
+        writer.Search = PoseSearch.Standard;
+        Check(reader.TryDecode(packet, n, dst));
         packet[14] ^= 1;
         Check(!reader.TryDecode(packet, n, dst));
         packet[14] ^= 1;
