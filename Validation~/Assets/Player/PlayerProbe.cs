@@ -16,6 +16,7 @@ public sealed class PlayerProbe : MonoBehaviour
     {
         try
         {
+            DataProbe.Run();
             foreach (var model in models) Exercise(model);
             Application.Quit(0);
         }

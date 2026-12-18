@@ -1,0 +1,253 @@
+using System;
+using System.IO;
+using System.Linq;
+using K13A.TNMC;
+using UnityEngine;
+using Random = System.Random;
+using Stopwatch = System.Diagnostics.Stopwatch;
+
+public static class DataProbe
+{
+    private static void Require(bool result, string label)
+    {
+        if (!result) throw new InvalidOperationException("TNMC data: " + label);
+    }
+
+    public static void Run()
+    {
+        foreach (DecoderTarget target in Enum.GetValues(typeof(DecoderTarget)))
+        {
+            Exact(target);
+            Quantized(target);
+            RandomPackets(target);
+        }
+        Budgets();
+        Controls();
+        Debug.Log("TNMC DATA PASS");
+    }
+
+    private static void Exact(DecoderTarget target)
+    {
+        var schema = new TNMCSchema(target, Enumerable.Range(1, 15)
+            .Select(i => new TNMCField("k" + i, (FieldType)i, 128)).ToArray());
+        var src = new TNMCFrame(schema);
+        var dst = new TNMCFrame(schema);
+        var stream = new TNMCStream(schema);
+        var input = new byte[schema.MaxPacketSize + 5];
+        var v = new Vector3(0.001f, -5, 22);
+        const string text = "a\0\uD83D\uDC41\uFE0F\uD55C\u65E5";
+        string[] texts = { "", text, "!", text };
+        Require(src.TrySet(0, true) && src.TrySet(1, int.MinValue) &&
+            src.TrySet(2, BitConverter.Int32BitsToSingle(0x7fc00555)) &&
+            src.TrySet(3, new Vector2(-0f, float.PositiveInfinity)) &&
+            src.TrySet(4, v) && src.TrySet(5, Quaternion.identity) && src.TrySetString(6, text) &&
+            src.TrySetArray(7, new byte[] { 255, 0, 123 }) && src.TrySetArray(8, new[] { true, false, true }) &&
+            src.TrySetArray(9, new[] { int.MinValue, int.MaxValue, -1 }) &&
+            src.TrySetArray(10, new[] { 0f, -0f, float.NegativeInfinity, float.NaN }) &&
+            src.TrySetArray(11, new[] { Vector2.up }) && src.TrySetArray(12, new[] { v, v }) &&
+            src.TrySetArray(13, new[] { Quaternion.identity, Quaternion.Euler(1, 2, 3) }) &&
+            src.TrySetStrings(14, texts), "write all types");
+        Require(!src.TrySetBytes(6, new byte[] { 0xed, 0xa0, 0x80 }) &&
+            !src.TrySetStrings(14, new[] { new string('a', 127) }) &&
+            !src.TrySetArray(8, new int[1]) && !src.TrySet(1, 1f), "reject invalid data");
+        Require(stream.TryEncode(src, input, 5, schema.MaxPacketSize, out int n), "encode all types");
+        Require(stream.TryDecode(input, 5, n, dst), "decode all types");
+        for (int i = 0; i < 15; i++) Require(src.Bytes(i).SequenceEqual(dst.Bytes(i)), "exact " + i);
+        Require(dst.GetString(6) == text && dst.GetStrings(14).SequenceEqual(texts) &&
+            dst.TryGet(4, out Vector3 vector) && vector == v &&
+            dst.TryGetArray<bool>(8, out var values) && values[2], "typed reads");
+        dst.TrySet(1, 17);
+        for (int i = 5; i < 5 + n; i++)
+        {
+            input[i] ^= 1;
+            Require(!stream.TryDecode(input, 5, n, dst), "checksum");
+            input[i] ^= 1;
+        }
+        Require(dst.TryGet(1, out int sentinel) && sentinel == 17, "atomic rejection");
+        src.Clear();
+        Require(src.TrySetString(6, "") && src.TrySetArray(7, Array.Empty<byte>()), "empty");
+        Require(stream.TryEncode(src, input, out n) && stream.TryDecode(input, n, dst)
+            && !dst.Has(1) && dst.Has(7) && dst.GetString(6) == "" && !dst.Has(14), "missing vs empty");
+        var mismatch = new TNMCSchema(new TNMCField("other", FieldType.Bool));
+        Require(!new TNMCStream(mismatch).TryDecode(input, n, new TNMCFrame(mismatch)), "schema mismatch");
+    }
+
+    public static TNMCSchema MotionSchema(DecoderTarget target)
+    {
+        return new TNMCSchema(target,
+            new TNMCField("flag", FieldType.Bool),
+            new TNMCField("value", FieldType.Float32) { policy = CompressionPolicy.ErrorBounded, tolerance = 0.001f },
+            new TNMCField("position", FieldType.Vector3) { policy = CompressionPolicy.ErrorBounded,
+                minimum = -10, maximum = 10, tolerance = 0.001f },
+            new TNMCField("rotations", FieldType.QuaternionArray, 52)
+                { policy = CompressionPolicy.ErrorBounded, tolerance = 0.5f },
+            new TNMCField("face", FieldType.Float32Array, 52)
+                { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f });
+    }
+
+    private static void Quantized(DecoderTarget target)
+    {
+        var schema = MotionSchema(target);
+        var src = new TNMCFrame(schema);
+        var dst = new TNMCFrame(schema);
+        var stream = new TNMCStream(schema);
+        var packet = new byte[schema.MaxPacketSize];
+        var rotations = new Quaternion[52];
+        var values = new float[52];
+        int size = 0;
+        for (int k = 0; k < 150; k++)
+        {
+            for (int j = 0; j < 52; j++)
+            {
+                rotations[j] = Quaternion.Euler(k * 9 + j * 8, j * 4, j * 72 - k);
+                values[j] = Mathf.Abs(Mathf.Sin(j + k * 0.03f));
+            }
+            var position = new Vector3(0.0004f, -10, 9.991f);
+            src.TrySet(0, true);
+            src.TrySet(1, 0.3f);
+            src.TrySet(2, position);
+            src.TrySetArray(3, rotations);
+            src.TrySetArray(4, values);
+            Require(stream.TryEncode(src, packet, out size) && stream.TryDecode(packet, size, dst), "quantized");
+            Require(dst.TryGet(2, out Vector3 p) && (p - position).magnitude < 0.001733f, "position error");
+            Require(dst.TryGetArray<Quaternion>(3, out var q), "read rotation");
+            Require(dst.TryGetArray<float>(4, out var w), "read face");
+            for (int j = 0; j < 52; j++)
+            {
+                Require(Quaternion.Angle(q[j], rotations[j]) < 0.5f, "rotation error");
+                Require(Math.Abs(w[j] - values[j]) <= 0.002f, "value error");
+            }
+        }
+        Require(size < 380, "motion savings");
+        Benchmark(target + "-motion", stream, src, dst, packet, 1057);
+        src.TrySet(1, float.NaN);
+        values[4] = 8.5f;
+        src.TrySetArray(4, values);
+        Require(stream.TryEncode(src, packet, out size) && stream.TryDecode(packet, size, dst)
+            && src.Bytes(1).SequenceEqual(dst.Bytes(1)) && src.Bytes(4).SequenceEqual(dst.Bytes(4)), "raw fallback");
+    }
+
+    private static void Budgets()
+    {
+        var schema = new TNMCSchema(new TNMCField("a", FieldType.Float32Array, 256)
+            { policy = CompressionPolicy.FixedBudget, bits = 18 });
+        var stream = new TNMCStream(schema);
+        var src = new TNMCFrame(schema);
+        var dst = new TNMCFrame(schema);
+        src.TrySetArray(0, Enumerable.Range(0, 256).Select(i => i / 255f).ToArray());
+        var packet = new byte[schema.MaxPacketSize];
+        for (int width = 2; width <= 18; width++)
+        {
+            int budget = 25 + width * 32;
+            Require(stream.TryEncode(src, packet, 0, budget, out int size) && size == budget &&
+                stream.TryDecode(packet, size, dst), "budget " + width);
+        }
+        var copy = (byte[])packet.Clone();
+        Require(!stream.TryEncode(src, packet, 0, 88, out int failed) && failed == 0 &&
+            packet.SequenceEqual(copy), "atomic overflow");
+    }
+
+    private static void Controls()
+    {
+        var fields = new TNMCField[48];
+        for (int i = 0; i < 32; i++) fields[i] = new TNMCField("switch" + i, FieldType.Bool);
+        for (int i = 32; i < 48; i++) fields[i] = new TNMCField("level" + i, FieldType.Float32)
+            { policy = CompressionPolicy.ErrorBounded, tolerance = 0.001f };
+        var schema = new TNMCSchema(fields);
+        var src = new TNMCFrame(schema);
+        var dst = new TNMCFrame(schema);
+        for (int i = 0; i < 32; i++) src.TrySet(i, i % 2 == 0);
+        for (int i = 32; i < 48; i++) src.TrySet(i, (i - 32) / 15f);
+        var stream = new TNMCStream(schema);
+        var packet = new byte[schema.MaxPacketSize];
+        Require(stream.TryEncode(src, packet, out int n) && n == 42 && stream.TryDecode(packet, n, dst), "48 controls");
+        for (int i = 0; i < 32; i++) Require(dst.TryGet(i, out bool b) && b == (i % 2 == 0), "boolean");
+        for (int i = 32; i < 48; i++)
+            Require(dst.TryGet(i, out float f) && Math.Abs(f - (i - 32) / 15f) <= 0.001f, "float");
+        Benchmark("controls", stream, src, dst, packet, 96);
+    }
+
+    private static void RandomPackets(DecoderTarget target)
+    {
+        var random = new Random(173);
+        var schema = new TNMCSchema(target, new TNMCField("data", FieldType.RawBytes, 4096),
+            new TNMCField("int", FieldType.Int32Array, 1024));
+        var src = new TNMCFrame(schema);
+        var dst = new TNMCFrame(schema);
+        var codec = new TNMCStream(schema);
+        var packet = new byte[schema.MaxPacketSize];
+        var input = new byte[4096];
+        var ints = new int[1024];
+        int modes = 0;
+        for (int k = 0; k < 800; k++)
+        {
+            int length = random.Next(0, input.Length + 1);
+            int count = random.Next(0, ints.Length + 1);
+            random.NextBytes(input);
+            for (int j = 0; j < length; j++)
+                input[j] = (k % 6) switch
+                {
+                    0 => input[j],
+                    1 => 0,
+                    2 => (byte)(input[j] & 3),
+                    3 => (byte)(j % 137),
+                    4 => (byte)(j % 113 == 0 ? 1 : 0),
+                    _ => (byte)(j / 48)
+                };
+            for (int j = 0; j < count; j++)
+                ints[j] = (k % 4) switch
+                {
+                    0 => random.Next(-300, 301),
+                    1 => j * 13001,
+                    2 => j % 2 == 0 ? int.MinValue : int.MaxValue,
+                    _ => random.Next(int.MinValue, int.MaxValue)
+                };
+            Require(src.TrySetBytes(0, input.AsSpan(0, length)) &&
+                src.TrySetArray<int>(1, ints.AsSpan(0, count)), "seed");
+            Require(codec.TryEncode(src, packet, out int n), "random encode");
+            int second = BitConverter.ToUInt16(packet, 16);
+            modes |= 1 << packet[20] | 1 << packet[second];
+            Require(codec.TryDecode(packet, n, dst) && src.Bytes(0).SequenceEqual(dst.Bytes(0)) &&
+                src.Bytes(1).SequenceEqual(dst.Bytes(1)), "lossless round trip " + k);
+#if UNITY_EDITOR
+            if (target == DecoderTarget.Cpu && k == 3 && packet[20] == (byte)BlockMode.Lz4)
+            {
+                File.WriteAllBytes("Results/reference.raw", input.Take(length).ToArray());
+                File.WriteAllBytes("Results/reference.lz4", packet.Skip(23).Take(second - 23).ToArray());
+            }
+#endif
+            int at = random.Next(16, n - 4);
+            packet[at] ^= (byte)random.Next(1, 256);
+            uint crc = uint.MaxValue;
+            for (int i = 0; i < n - 4; i++)
+            {
+                crc ^= packet[i];
+                for (int j = 0; j < 8; j++) crc = (crc & 1) == 0 ? crc >> 1 : crc >> 1 ^ 0xedb88320;
+            }
+            for (int j = 0; j < 4; j++) packet[n - 4 + j] = (byte)(~crc >> (8 * j));
+            if (!codec.TryDecode(packet, n, dst))
+                Require(src.Bytes(0).SequenceEqual(dst.Bytes(0)) && src.Bytes(1).SequenceEqual(dst.Bytes(1)), "atomic failure");
+        }
+        Debug.Log("TNMC DATA modes=" + modes.ToString("X") + " target=" + target);
+        Require(modes == (target == DecoderTarget.Cpu ? 0x1fb : target == DecoderTarget.Gpu ? 0x3b : 0x1b),
+            "block mode coverage");
+    }
+
+    private static void Benchmark(string name, TNMCStream codec, TNMCFrame src, TNMCFrame dst, byte[] packet, int raw)
+    {
+        const int runs = 2000;
+        int size = 0;
+        for (int i = 0; i < 100; i++)
+            Require(codec.TryEncode(src, packet, out size) && codec.TryDecode(packet, size, dst), "warm up");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        long start = Stopwatch.GetTimestamp();
+        for (int i = 0; i < runs; i++) Require(codec.TryEncode(src, packet, out size), "encode");
+        long mid = Stopwatch.GetTimestamp();
+        for (int i = 0; i < runs; i++) Require(codec.TryDecode(packet, size, dst), "decode");
+        long stop = Stopwatch.GetTimestamp();
+        long gc = GC.GetAllocatedBytesForCurrentThread() - before;
+        double us = 1e6 / (runs * (double)Stopwatch.Frequency);
+        Debug.Log($"TNMC BENCH {name} bytes={size}/{raw} encodeUs={(mid-start)*us:F3} decodeUs={(stop-mid)*us:F3} gc={gc}");
+        Require(gc == 0, "codec allocation");
+    }
+}
