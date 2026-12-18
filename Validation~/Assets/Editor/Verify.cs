@@ -66,7 +66,8 @@ public static class Verify
         var distances = new List<float>();
         var baseRotations = new Quaternion[n];
         var uncorrected = new byte[model.BasePacketSize];
-        int totalBytes = 0, corrections = 0;
+        long totalBytes = 0;
+        int minBytes = model.PacketSize, maxBytes = 0, corrections = 0;
         float uncorrectedMax = 0;
         int count = 0, gpu = 0;
         float worst = 0;
@@ -81,6 +82,8 @@ public static class Verify
             Check(encode.TryEncode(pos, rot, pose, packet, out int length), "encode");
             Check(decode.TryDecode(packet, length, decoded, out var p, out var q), "decode");
             totalBytes += length;
+            minBytes = Math.Min(minBytes, length);
+            maxBytes = Math.Max(maxBytes, length);
             Array.Copy(packet, uncorrected, uncorrected.Length);
             if (model.FormatVersion == 2)
             {
@@ -145,10 +148,40 @@ public static class Verify
         Object.DestroyImmediate(rig.gameObject);
         RenderTexture.ReleaseTemporary(rt);
         Object.DestroyImmediate(tex);
+        int rawBytes = sizeof(float) * (4 * (n + 1) + 3);
+        double Saved(double bytes) => 100 * (1 - bytes / rawBytes);
+        string label = $"{model.name} data={dataset}";
+        Debug.Log($"TNMC size={label} raw={rawBytes} minBytes={minBytes} totalBytes={totalBytes} maxBytes={maxBytes} " +
+            $"minSavedPct={Saved(maxBytes):F3} avgSavedPct={Saved((double)totalBytes / count):F3} maxSavedPct={Saved(minBytes):F3}");
+        LogExceedance(label, "deg", errors, n, 1, 3, 5);
+        LogExceedance(label, "mm", distances, ends.Length, 10, 30, 50);
         errors.Sort();
         distances.Sort();
         Debug.Log($"TNMC reach={model.name} data={dataset} mm={distances.Average():F2} p95={distances[(int)(distances.Count*0.95f)]:F2} max={distances.Last():F2}");
         Debug.Log($"TNMC model={model.name} data={dataset} joints={n} packet={packet.Length} frames={count} avgBytes={(double)totalBytes/count:F2} corrections={corrections} mean={errors.Average():F3} p95={errors[(int)(errors.Count*0.95f)]:F3} max={errors.Last():F3} baseMax={uncorrectedMax:F3} gpu={gpu} delta={worst:E3}");
+    }
+
+    private static void LogExceedance(string label, string unit, List<float> errors, int perFrame, params int[] limits)
+    {
+        int frames = errors.Count / perFrame;
+        foreach (int limit in limits)
+        {
+            int exceeded = 0, affected = 0;
+            int min = perFrame, max = 0;
+            for (int start = 0; start < errors.Count; start += perFrame)
+            {
+                int hits = 0;
+                for (int i = start; i < start + perFrame; i++)
+                    if (errors[i] > limit) hits++;
+                min = Math.Min(min, hits);
+                max = Math.Max(max, hits);
+                exceeded += hits;
+                if (hits > 0) affected++;
+            }
+            Debug.Log($"TNMC exceed={label} limit={limit}{unit} samples={exceeded}/{errors.Count} " +
+                $"minHits={min} maxHits={max} perFrame={perFrame} samplePct={100.0 * exceeded / errors.Count:F4} " +
+                $"frames={affected}/{frames} framePct={100.0 * affected / frames:F4}");
+        }
     }
 
     private static void CheckCorrections(TNMCModel model, Quaternion[] pose, Texture2D tex, RenderTexture rt, Material mat)

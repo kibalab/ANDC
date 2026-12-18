@@ -97,6 +97,36 @@ For 165 sampled poses per model across both sets, the largest sign-invariant
 Euclidean distance between CPU and GPU output quaternions was below 5e-7.
 This checks implementation agreement, not fidelity to the input.
 
+### Compression and threshold exceedance
+
+For the same 5,920 poses, the raw reference is 52 float32 quaternions and
+one float32 position (844 bytes). Savings = 100 * (1 - compact bytes / raw
+bytes), including the TNMC header but excluding transport and shared weights.
+The largest savings correspond to the smallest packet. The table reports
+observed sizes, not the possible range of the model. Sending a full padded
+array instead uses the limit on every frame.
+
+The one-slot profiles below use 51 non-Hips joint angles and four hand/foot
+positions per frame. A hit is a joint above 3 degrees. Joint % counts hits
+over all 301,920 joint samples. Frame % counts frames with at least one hit;
+reach frame % counts frames with any hand or foot more than 30 mm off.
+
+| Limit B | Bytes min / mean / max | Savings % max / mean / min | Most hits in one frame | Joint % | Frame % | Reach frame % |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 64 / 64.00 / 64 | 92.417 / 92.417 / 92.417 | 45 | 51.7097 | 100.00 | 99.86 |
+| 80 | 80 / 80.00 / 80 | 90.521 / 90.521 / 90.521 | 41 | 23.5013 | 92.64 | 95.14 |
+| 88 | 84 / 87.98 / 88 | 90.047 / 89.576 / 89.573 | 33 | 11.4471 | 51.35 | 61.25 |
+| 96 | 92 / 95.05 / 96 | 89.100 / 88.738 / 88.626 | 22 | 3.0525 | 29.24 | 30.68 |
+| 112 | 108 / 109.05 / 112 | 87.204 / 87.079 / 86.730 | 3 | 0.0464 | 2.20 | 4.21 |
+| 128 | 124 / 124.09 / 128 | 85.308 / 85.297 / 84.834 | 0 | 0.0000 | 0.00 | 0.00 |
+| 160 | 156 / 156.00 / 156 | 81.517 / 81.517 / 81.517 | 0 | 0.0000 | 0.00 | 0.00 |
+
+The `TNMC size` and `TNMC exceed` log lines include totals, minimum and
+maximum simultaneous hits and rates at 1, 3, 5 degrees and 10, 30, 50 mm.
+These are strict thresholds for reconstruction error, not packet loss or
+perceptual guarantees. For example, at 128 B no joint exceeded 3 degrees,
+but 581 frames had a joint above 1 degree.
+
 ### Windows player CPU probe
 
 Mean microseconds per sample on the development clip, 20 warm-up and 100
