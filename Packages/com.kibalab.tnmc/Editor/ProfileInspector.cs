@@ -1,0 +1,104 @@
+using System;
+using UnityEditor;
+using UnityEngine;
+
+namespace K13A.TNMC.Editor
+{
+    [CustomEditor(typeof(TNMCProfile))]
+    internal sealed class ProfileInspector : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            serializedObject.Update();
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("target"), new GUIContent("Decoder Target"));
+            var fields = serializedObject.FindProperty("fields");
+            EditorGUILayout.PropertyField(fields, true);
+            serializedObject.ApplyModifiedProperties();
+            var profile = (TNMCProfile)target;
+            if (fields.arraySize > 256)
+            {
+                EditorGUILayout.HelpBox("Split profiles with more than 256 fields.", MessageType.Error);
+                return;
+            }
+            try
+            {
+                var schema = profile.CreateSchema();
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Schema ID", schema.Fingerprint.ToString("X16"));
+                EditorGUILayout.LabelField("Source Capacity", schema.RawCapacity + " bytes");
+                EditorGUILayout.LabelField("Packet Buffer", schema.MaxPacketSize + " bytes");
+                if (schema.Target == DecoderTarget.Cpu) return;
+                if (!GUILayout.Button("Export Shader Layout")) return;
+                string path = EditorUtility.SaveFilePanelInProject("Shader Layout", profile.name + " Layout", "asset", "");
+                if (string.IsNullOrEmpty(path)) return;
+                var layout = TNMCShaderLayout.Create(schema);
+                AssetDatabase.CreateAsset(layout, path);
+                EditorGUIUtility.PingObject(layout);
+            }
+            catch (ArgumentException ex)
+            {
+                EditorGUILayout.HelpBox(ex.Message, MessageType.Error);
+            }
+        }
+    }
+
+    [CustomPropertyDrawer(typeof(TNMCField))]
+    internal sealed class FieldDrawer : PropertyDrawer
+    {
+        private static float Line => EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
+
+        public override float GetPropertyHeight(SerializedProperty property, GUIContent label) =>
+            Rows(default, property, false) * Line;
+
+        public override void OnGUI(Rect position, SerializedProperty property, GUIContent label) =>
+            Rows(position, property, true);
+
+        private static int Rows(Rect rect, SerializedProperty field, bool draw)
+        {
+            rect.height = EditorGUIUtility.singleLineHeight;
+            var type = (FieldType)field.FindPropertyRelative("type").intValue;
+            var key = field.FindPropertyRelative("key");
+            if (draw)
+                field.isExpanded = EditorGUI.Foldout(rect, field.isExpanded, key.stringValue + "  (" + type + ")", true);
+            if (!field.isExpanded) return 1;
+            int n = 1;
+            void Row(string name, string title)
+            {
+                if (draw)
+                {
+                    rect.y += Line;
+                    EditorGUI.PropertyField(rect, field.FindPropertyRelative(name), new GUIContent(title));
+                }
+                n++;
+            }
+            Row("key", "Key");
+            Row("type", "Type");
+            bool variable = type >= FieldType.UTF8String;
+            bool floats = type >= FieldType.Float32 && type <= FieldType.Quaternion ||
+                          type >= FieldType.Float32Array && type <= FieldType.QuaternionArray;
+            if (variable)
+                Row("capacity", floats || type == FieldType.BoolArray || type == FieldType.Int32Array
+                    ? "Max Elements" : "Max Bytes");
+            var policy = field.FindPropertyRelative("policy");
+            if (floats) Row("policy", "Compression");
+            else if (draw) policy.intValue = 0;
+            var mode = (CompressionPolicy)policy.intValue;
+            if (floats && mode != CompressionPolicy.Lossless)
+            {
+                bool angle = type == FieldType.Quaternion || type == FieldType.QuaternionArray;
+                if (!angle)
+                {
+                    Row("minimum", "Minimum");
+                    Row("maximum", "Maximum");
+                }
+                if (mode == CompressionPolicy.FixedBudget) Row("bits", "Max Bits / Component");
+                else Row("tolerance", angle ? "Max Error (degrees)" : "Max Error / Component");
+            }
+            if (floats && variable && mode == CompressionPolicy.ErrorBounded &&
+                field.serializedObject.FindProperty("target").intValue != (int)DecoderTarget.Portable)
+                Row("model", "Vector Model");
+            else if (draw) field.FindPropertyRelative("model").objectReferenceValue = null;
+            return n;
+        }
+    }
+}

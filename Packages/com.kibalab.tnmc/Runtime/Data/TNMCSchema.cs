@@ -170,6 +170,7 @@ namespace K13A.TNMC
                     writer.Write(f.maximum);
                 }
                 if (f.policy == CompressionPolicy.ErrorBounded) writer.Write(f.tolerance);
+                writer.Write((bool)f.model);
                 if (f.model)
                 {
                     if (target == DecoderTarget.Portable || f.policy != CompressionPolicy.ErrorBounded ||
@@ -187,6 +188,11 @@ namespace K13A.TNMC
             var digest = hash.ComputeHash(definition.GetBuffer(), 0, (int)definition.Length);
             for (int i = 0; i < 8; i++) Fingerprint |= (ulong)digest[i] << (8 * i);
         }
+
+        public int FieldOffset(int index) => Fields[index].Offset;
+        public int FieldCapacity(int index) => Fields[index].Size;
+        public int FieldBits(int index) => Fields[index].Bits;
+        public int RawCapacity => Capacity;
 
         public int IndexOf(string key)
         {
