@@ -5,11 +5,13 @@ namespace K13A.ANDC
 {
     public static class ANDCShaderLayout
     {
+        private const int RawColumn = Wire.MaxPrecision + 1;
+
         public static Texture2D Create(ANDCSchema schema)
         {
             if (schema == null || schema.Target == DecoderTarget.Cpu)
                 throw new ArgumentException("Choose a GPU or Portable schema.", nameof(schema));
-            int width = 26, height = schema.Count + 1;
+            int width = RawColumn + 1, height = schema.Count + 1;
             foreach (var layout in schema.Fields)
             {
                 var model = layout.Field.model;
@@ -38,22 +40,28 @@ namespace K13A.ANDC
                     network = PackNetwork(pixels, width, network, l.Field.model);
                 }
             }
-            for (int cap = 2; cap <= 25; cap++)
+            int layoutVersion = schema.IsCompact ? 1 : 0;
+            int minimum = schema.IsCompact ? 0 : schema.MinimumPrecision;
+            if (schema.IsBoundedCompact)
+            {
+                layoutVersion = 2;
+                minimum = schema.MinPacketSize;
+            }
+            for (int cap = Wire.MinPrecision; cap <= RawColumn; cap++)
             {
                 int bit = 0;
                 for (int i = 0; i < schema.Count; i++)
                 {
                     ref readonly var l = ref schema.Fields[i];
                     int row = width * (i + 1);
-                    bool raw = cap == 25 && !l.Variable && l.Scalar != FieldType.Bool;
+                    bool raw = cap == RawColumn && !l.Variable && l.Scalar != FieldType.Bool;
                     int bits = raw ? 32 : l.Precision(cap);
                     int size = raw ? l.Size * 8 : l.ScalarBits(cap);
                     float step = bits == 32 ? 0 : (l.Field.maximum - l.Field.minimum) / ((1u << bits) - 1);
                     pixels[row + cap] = new Color(bit, bits, size, step);
                     if (!l.Variable) bit += size;
                 }
-                pixels[cap] = new Color((bit + 7) / 8, schema.IsBoundedCompact ? 2 : schema.IsCompact ? 1 : 0,
-                    schema.MaxCorrections, schema.IsBoundedCompact ? schema.MinPacketSize : 0);
+                pixels[cap] = new Color((bit + 7) / 8, layoutVersion, schema.MaxCorrections, minimum);
             }
             var texture = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
             {

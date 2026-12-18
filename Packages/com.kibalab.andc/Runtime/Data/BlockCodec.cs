@@ -3,7 +3,19 @@ using System.Runtime.CompilerServices;
 
 namespace K13A.ANDC
 {
-    public enum BlockMode : byte { Raw, Constant, Packed, IntegerRange, Palette, Sparse, Runs, Delta, Lz4, Neural }
+    public enum BlockMode : byte
+    {
+        Raw = 0,
+        Constant = 1,
+        Packed = 2,
+        IntegerRange = 3,
+        Palette = 4,
+        Sparse = 5,
+        Runs = 6,
+        Delta = 7,
+        Lz4 = 8,
+        Neural = 9
+    }
 
     internal sealed class BlockCodec
     {

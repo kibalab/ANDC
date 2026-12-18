@@ -1,6 +1,33 @@
 #ifndef K13A_ANDC_DATA
 #define K13A_ANDC_DATA
 
+static const uint ANDCBlockRaw = 0u;
+static const uint ANDCBlockConstant = 1u;
+static const uint ANDCBlockPacked = 2u;
+static const uint ANDCBlockIntegerRange = 3u;
+static const uint ANDCBlockPalette = 4u;
+static const uint ANDCBlockSparse = 5u;
+static const uint ANDCBlockNeural = 9u;
+static const uint ANDCBlockCompact = 10u;
+static const uint ANDCBlockBounded = 11u;
+
+static const uint ANDCTypeBool = 1u;
+static const uint ANDCTypeInt32 = 2u;
+static const uint ANDCTypeFloat32 = 3u;
+static const uint ANDCTypeQuaternion = 6u;
+static const uint ANDCTargetGpu = 1u;
+
+static const uint ANDCMinPrecision = 2u;
+static const uint ANDCMaxPrecision = 24u;
+static const uint ANDCRawColumn = ANDCMaxPrecision + 1u;
+static const uint ANDCPrecisionMask = 63u;
+static const uint ANDCRawFlag = 64u;
+static const uint ANDCPresenceFlag = 128u;
+
+static const uint ANDCPackedBlock = 16u;
+static const uint ANDCRawBlock = 20u;
+static const uint ANDCRawFrame = 24u;
+
 Texture2D<float4> _ANDCSchema;
 
 #ifndef ANDC_WORD
@@ -43,7 +70,7 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
     if (bytes < 13 || bytes > 65535) return false;
     uint4 id = (uint4)_ANDCSchema.Load(int3(0,0,0));
     uint4 shape = (uint4)_ANDCSchema.Load(int3(1,0,0));
-    uint4 fixedLayout = (uint4)_ANDCSchema.Load(int3(24,0,0));
+    uint4 fixedLayout = (uint4)_ANDCSchema.Load(int3(ANDCMaxPrecision, 0, 0));
     if (fixedLayout.y != 0)
     {
         if (bytes > shape.z || ANDC_WORD(origin, 0u) != (id.x | (id.y << 16)) ||
@@ -53,19 +80,20 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
         v.count = shape.x;
         v.columns = shape.y;
         v.target = shape.w;
-        v.cap = 24;
+        v.cap = ANDCMaxPrecision;
         v.compact = fixedLayout.y;
         if (v.compact == 2)
         {
             if (bytes < fixedLayout.w) return false;
             v.control = ANDCBits(origin, 64, 8);
-            if (v.control == 24)
+            if (v.control == ANDCRawFrame)
             {
                 if (bytes != shape.z) return false;
-                v.flags = 64;
-                fixedLayout.x = (uint)_ANDCSchema.Load(int3(25,0,0)).x;
+                v.flags = ANDCRawFlag;
+                fixedLayout.x = (uint)_ANDCSchema.Load(int3(ANDCRawColumn, 0, 0)).x;
             }
-            else if (v.control != 16 && v.control != 20 && (v.control & 144u) != 0) return false;
+            else if (v.control != ANDCPackedBlock && v.control != ANDCRawBlock &&
+                     (v.control & 0x90u) != 0) return false;
             v.fixedStart = 9;
             v.directory = 9 + fixedLayout.x;
             return bytes >= v.directory + 4;
@@ -84,10 +112,11 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
     v.columns = shape.y;
     v.target = shape.w;
     v.flags = (meta >> 16) & 255u;
-    v.cap = v.flags & 63u;
-    if (v.cap < 2 || v.cap > 24 || v.count != shape.x || bytes != v.length || bytes > shape.z) return false;
-    uint col = (v.flags & 64u) != 0 ? 25 : v.cap;
-    v.fixedStart = 16 + (((v.flags & 128u) != 0) ? (v.count + 7) / 8 : 0);
+    v.cap = v.flags & ANDCPrecisionMask;
+    if (v.cap < max(ANDCMinPrecision, fixedLayout.w) || v.cap > ANDCMaxPrecision ||
+        v.count != shape.x || bytes != v.length || bytes > shape.z) return false;
+    uint col = (v.flags & ANDCRawFlag) != 0 ? ANDCRawColumn : v.cap;
+    v.fixedStart = 16 + (((v.flags & ANDCPresenceFlag) != 0) ? (v.count + 7) / 8 : 0);
     v.directory = v.fixedStart + (uint)_ANDCSchema.Load(int3(col,0,0)).x;
     return v.directory + v.columns * 2 <= v.length - 4;
 }
@@ -107,12 +136,12 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
 {
     f = (ANDCFieldView)0;
     if (field >= v.count) return false;
-    if ((v.flags & 128u) != 0 && ANDCBits(v.origin, 128 + field, 1) == 0) return false;
+    if ((v.flags & ANDCPresenceFlag) != 0 && ANDCBits(v.origin, 128 + field, 1) == 0) return false;
     uint row = field + 1;
     uint4 info = (uint4)_ANDCSchema.Load(int3(0,row,0));
     float4 layout = _ANDCSchema.Load(int3(1,row,0));
     uint col = (uint)layout.x;
-    uint cap = (col == 0 && (v.flags & 64u) != 0) ? 25 : v.cap;
+    uint cap = (col == 0 && (v.flags & ANDCRawFlag) != 0) ? ANDCRawColumn : v.cap;
     float4 bits = _ANDCSchema.Load(int3(cap,row,0));
     f.origin = v.origin;
     f.type = info.x;
@@ -125,7 +154,7 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
     if (f.stride == 0) return false;
     if (col == 0)
     {
-        f.mode = 2;
+        f.mode = ANDCBlockPacked;
         f.count = 1;
         f.bit = v.fixedStart * 8 + (uint)bits.x;
         return f.bit + f.size <= v.directory * 8;
@@ -139,22 +168,22 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
         {
             f.bit = v.directory * 8;
             f.count = info.w / f.stride;
-            if (v.control == 20 || v.control == 24) return payload == info.w;
-            if (v.control == 16)
+            if (v.control == ANDCRawBlock || v.control == ANDCRawFrame) return payload == info.w;
+            if (v.control == ANDCPackedBlock)
             {
-                f.mode = 2;
+                f.mode = ANDCBlockPacked;
                 return f.width != 32 && (f.count * f.size + 7) / 8 == payload;
             }
             if (net.w != info.w) return false;
             if (net.z == 0)
             {
                 if (v.control != 0 || payload < net.y || (payload - net.y) % 6 != 0) return false;
-                f.mode = 9;
+                f.mode = ANDCBlockNeural;
                 f.tail = f.bit + net.y * 8;
                 f.corrections = (payload - net.y) / 6;
                 return f.corrections <= info.w / 4;
             }
-            f.mode = 11;
+            f.mode = ANDCBlockBounded;
             f.saved = v.control & 3u;
             f.profile = v.control >> 5;
             f.residual = v.control & 12u;
@@ -183,7 +212,7 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
         f.saved = (net.y - payload) & 3u;
         if (net.w != info.w || net.y < f.saved || payload + f.saved < net.y ||
             (f.saved > 0 && (net.x + 3) / 4 < f.saved + 2)) return false;
-        f.mode = 10;
+        f.mode = ANDCBlockCompact;
         f.bit = v.directory * 8;
         f.tail = f.bit + 8 * (net.y - f.saved);
         f.count = info.w / f.stride;
@@ -202,27 +231,27 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
     f.bit = (start + 3) * 8;
     uint length = end - start - 3;
     if (length > bytes) return false;
-    if (f.mode == 0) return length == bytes;
-    if (f.mode == 1) return length == f.stride;
-    if (f.mode == 2) return f.width != 32 && (f.count * f.size + 7) / 8 == length;
-    if (f.mode == 3 && f.scalar == 2 && length >= 5)
+    if (f.mode == ANDCBlockRaw) return length == bytes;
+    if (f.mode == ANDCBlockConstant) return length == f.stride;
+    if (f.mode == ANDCBlockPacked) return f.width != 32 && (f.count * f.size + 7) / 8 == length;
+    if (f.mode == ANDCBlockIntegerRange && f.scalar == ANDCTypeInt32 && length >= 5)
     {
         f.width = ANDCBits(v.origin, f.bit, 8);
         return f.width > 0 && f.width <= 32 && 5 + (f.width * f.count + 7) / 8 == length;
     }
-    if (f.mode == 4 && length > 0)
+    if (f.mode == ANDCBlockPalette && length > 0)
     {
         f.size = ANDCBits(v.origin, f.bit, 8);
         if (f.size < 2 || f.size > 16) return false;
         f.width = firstbithigh(f.size - 1) + 1;
         return 1 + f.size * f.stride + (f.width * f.count + 7) / 8 == length;
     }
-    if (f.mode == 5 && v.target == 1)
+    if (f.mode == ANDCBlockSparse && v.target == ANDCTargetGpu)
     {
         f.size = length / (f.stride + 2);
         return f.size * (f.stride + 2) == length;
     }
-    if (f.mode == 9 && layout.w > 0)
+    if (f.mode == ANDCBlockNeural && layout.w > 0)
     {
         f.network = (uint)layout.w;
         uint4 model = (uint4)_ANDCSchema.Load(int3(0,f.network,0));
@@ -260,7 +289,7 @@ bool ANDCReadRotation(ANDCFieldView f, uint bit, out uint4 result)
 bool ANDCNeural(ANDCFieldView f, uint element, out uint4 result)
 {
     result = 0;
-    bool rot = f.scalar == 6;
+    bool rot = f.scalar == ANDCTypeQuaternion;
     uint axes = rot ? 3 : f.stride / 4;
     uint baseIndex = axes * element;
     uint row = f.network + 1 + baseIndex;
@@ -312,7 +341,7 @@ bool ANDCNeural(ANDCFieldView f, uint element, out uint4 result)
     }
     result = asuint(decoded);
     if (!all(isfinite(decoded))) return false;
-    if (f.mode == 11)
+    if (f.mode == ANDCBlockBounded)
     {
         if (f.corrections == 0) return true;
         bool narrow = (f.residual & 4u) != 0;
@@ -363,7 +392,7 @@ bool ANDCNeural(ANDCFieldView f, uint element, out uint4 result)
                                decoded.w * q.w - dot(decoded.xyz, q.xyz)));
         return true;
     }
-    if (f.mode == 10)
+    if (f.mode == ANDCBlockCompact)
     {
         bool found = false;
         [loop] for (uint c = 0; c < f.corrections; c++)
@@ -419,39 +448,39 @@ bool ANDCTryReadBits(ANDCFieldView f, uint element, out uint4 result)
 {
     result = 0;
     if (element >= f.count) return false;
-    [branch] if (f.mode >= 9 && f.mode <= 11) return ANDCNeural(f, element, result);
+    [branch] if (f.mode >= ANDCBlockNeural && f.mode <= ANDCBlockBounded) return ANDCNeural(f, element, result);
     uint bit = f.bit;
-    if (f.mode == 0) bit += element * f.stride * 8;
-    if (f.mode == 2)
+    if (f.mode == ANDCBlockRaw) bit += element * f.stride * 8;
+    if (f.mode == ANDCBlockPacked)
     {
         bit += element * f.size;
-        if (f.scalar == 1)
+        if (f.scalar == ANDCTypeBool)
         {
             result.x = ANDCBits(f.origin, bit, 1);
             return true;
         }
         if (f.width != 32)
         {
-            if (f.scalar == 6) return ANDCReadRotation(f, bit, result);
+            if (f.scalar == ANDCTypeQuaternion) return ANDCReadRotation(f, bit, result);
             [unroll] for (uint axis = 0; axis < 3; axis++)
                 if (axis * 4 < f.stride)
                     result[axis] = asuint(f.lower + ANDCBits(f.origin, bit + axis * f.width, f.width) * f.stepSize);
             return true;
         }
     }
-    if (f.mode == 3)
+    if (f.mode == ANDCBlockIntegerRange)
     {
         result.x = ANDCBits(f.origin, bit + 8, 32) + ANDCBits(f.origin, bit + 40 + element * f.width, f.width);
         return true;
     }
-    if (f.mode == 4)
+    if (f.mode == ANDCBlockPalette)
     {
         bit += 8;
         uint slot = ANDCBits(f.origin, bit + f.size * f.stride * 8 + element * f.width, f.width);
         if (slot >= f.size) return false;
         bit += slot * f.stride * 8;
     }
-    if (f.mode == 5)
+    if (f.mode == ANDCBlockSparse)
     {
         uint low = 0, high = f.size;
         uint stepBits = (f.stride + 2) * 8;
@@ -477,7 +506,8 @@ bool ANDCTryRead(ANDCFieldView f, uint element, out float4 value)
 {
     uint4 data;
     bool ok = ANDCTryReadBits(f, element, data);
-    value = f.scalar >= 3 && f.scalar <= 6 ? asfloat(data) : float4(asint(data.x), 0, 0, 0);
+    value = f.scalar >= ANDCTypeFloat32 && f.scalar <= ANDCTypeQuaternion
+        ? asfloat(data) : float4(asint(data.x), 0, 0, 0);
     return ok;
 }
 

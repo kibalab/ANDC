@@ -14,6 +14,9 @@ Use **Create > ANDC > Data Profile** or construct a schema in C#. Give fields
 unique, stable keys. Order matters. Share the same profile and vector models
 on both sides. A different schema ID rejects the packet; no field names or
 model weights are sent. Re-export shader layouts when the ID changes.
+Re-export existing standard layouts once to enable the same precision-cap
+check as the CPU decoder. Older textures remain readable but do not store
+the minimum permitted cap. This does not change the packet or schema ID.
 
 | Target | Available readers | Compression choices |
 | --- | --- | --- |

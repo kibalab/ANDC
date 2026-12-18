@@ -126,12 +126,14 @@ namespace K13A.ANDC
             _encode += mid - begin;
 
             var schema = frame.Schema;
-            int flags = schema.IsCompact ? 24 : _buffer[14], cap = flags & 63;
+            int flags = schema.IsCompact ? Wire.MaxPrecision : _buffer[Wire.FlagsOffset];
+            int cap = flags & Wire.PrecisionMask;
             byte control = schema.IsBoundedCompact ? _buffer[8] : (byte)0;
-            bool raw = (flags & 64) != 0 || control == BoundedBlock.RawFrame;
+            bool raw = (flags & Wire.RawFlag) != 0 || control == BoundedBlock.RawFrame;
             int fixedBits = raw ? schema.RawFixedBits : schema.FixedBits[cap];
-            int dir = 16 + ((flags & 128) == 0 ? 0 : (schema.Count + 7) / 8) + (fixedBits + 7) / 8;
-            int block = dir + schema.Columns * 2;
+            int maskBytes = (flags & Wire.PresenceFlag) == 0 ? 0 : (schema.Count + 7) / 8;
+            int directory = Wire.HeaderSize + maskBytes + (fixedBits + 7) / 8;
+            int block = directory + schema.Columns * 2;
             int source = 0;
             for (int i = 0; i < schema.Count; i++)
             {
@@ -148,7 +150,7 @@ namespace K13A.ANDC
                 }
                 else if (l.Variable)
                 {
-                    int end = Wire.U16(_buffer, dir + 2 * l.Column);
+                    int end = Wire.U16(_buffer, directory + 2 * l.Column);
                     mode = (BlockMode)_buffer[block];
                     bits = (end - block + 2) * 8;
                     block = end;

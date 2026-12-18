@@ -5,6 +5,17 @@ namespace K13A.ANDC
 {
     internal static class Wire
     {
+        internal const uint Magic = 0x43444e41;
+        internal const int LengthOffset = 12;
+        internal const int FlagsOffset = 14;
+        internal const int CountOffset = 15;
+        internal const int HeaderSize = 16;
+        internal const int MinPrecision = 2;
+        internal const int MaxPrecision = 24;
+        internal const int PrecisionMask = 63;
+        internal const int RawFlag = 64;
+        internal const int PresenceFlag = 128;
+
         private static readonly uint[] CrcTable = BuildTable();
 
         private static uint[] BuildTable()

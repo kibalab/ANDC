@@ -113,7 +113,31 @@ public static class GpuProbe
                 tex.LoadRawTextureData(bytes);
                 tex.Apply(false);
                 if (Read(-1)[0].x != 0) throw new Exception("Accepted damaged checksum");
+                bytes[14] = (byte)((bytes[14] & 0xc0) | 12);
+                BoundedProbe.Seal(bytes, size);
+                tex.LoadRawTextureData(bytes);
+                tex.Apply(false);
+                if (codec.TryDecode(bytes, size, dst) || Read(-1)[0].x != 0)
+                    throw new Exception("Accepted reduced precision on a non-adjustable schema");
             }
+            var adjustable = new ANDCSchema(target, new ANDCField("value", FieldType.Float32)
+            {
+                policy = CompressionPolicy.FixedBudget, bits = 16
+            });
+            var budgetLayout = ANDCShaderLayout.Create(adjustable);
+            material.SetTexture("_ANDCSchema", budgetLayout);
+            var budgetCodec = new ANDCStream(adjustable);
+            var budgetFrame = new ANDCFrame(adjustable);
+            if (!budgetFrame.TrySet(0, 0.75f) ||
+                !budgetCodec.TryEncode(budgetFrame, bytes, 0, adjustable.MinPacketSize, out int length) ||
+                (bytes[14] & 63) >= 16 || !budgetCodec.TryDecode(bytes, length, budgetFrame) ||
+                !budgetFrame.TryGet(0, out float decoded))
+                throw new Exception("Expected a reduced precision packet");
+            tex.LoadRawTextureData(bytes);
+            tex.Apply(false);
+            if (Read(-1)[0].x != 1 || Math.Abs(Read(0)[0].x - decoded) > 1e-6f)
+                throw new Exception("Rejected valid reduced precision packet");
+            Object.DestroyImmediate(budgetLayout);
             RenderTexture.ReleaseTemporary(rt);
             Object.DestroyImmediate(layout);
             Object.DestroyImmediate(tex);

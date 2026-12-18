@@ -8,15 +8,28 @@ namespace K13A.ANDC
 {
     public enum FieldType : byte
     {
-        Bool = 1, Int32, Float32, Vector2, Vector3, Quaternion, UTF8String, RawBytes,
-        BoolArray, Int32Array, Float32Array, Vector2Array, Vector3Array, QuaternionArray, UTF8StringArray
+        Bool = 1,
+        Int32 = 2,
+        Float32 = 3,
+        Vector2 = 4,
+        Vector3 = 5,
+        Quaternion = 6,
+        UTF8String = 7,
+        RawBytes = 8,
+        BoolArray = 9,
+        Int32Array = 10,
+        Float32Array = 11,
+        Vector2Array = 12,
+        Vector3Array = 13,
+        QuaternionArray = 14,
+        UTF8StringArray = 15
     }
 
-    public enum CompressionPolicy : byte { Lossless, ErrorBounded, FixedBudget }
+    public enum CompressionPolicy : byte { Lossless = 0, ErrorBounded = 1, FixedBudget = 2 }
 
-    public enum ErrorMetric : byte { Component, Relative, Euclidean }
+    public enum ErrorMetric : byte { Component = 0, Relative = 1, Euclidean = 2 }
 
-    public enum DecoderTarget : byte { Cpu, Gpu, Portable }
+    public enum DecoderTarget : byte { Cpu = 0, Gpu = 1, Portable = 2 }
 
     [Serializable]
     public struct ANDCField
@@ -101,7 +114,7 @@ namespace K13A.ANDC
                     throw new ArgumentException("Invalid quantization range: " + field.key);
                 if (field.policy == CompressionPolicy.FixedBudget)
                 {
-                    if (field.bits < 2 || field.bits > 24)
+                    if (field.bits < Wire.MinPrecision || field.bits > Wire.MaxPrecision)
                         throw new ArgumentException("Use 2 to 24 bits per component: " + field.key);
                     Bits = field.bits;
                 }
@@ -120,9 +133,9 @@ namespace K13A.ANDC
                         tolerance /= Math.Sqrt(field.type == FieldType.Float32Array ? field.capacity : Stride / 4);
                     double steps = rotation ? 300.0 / field.tolerance :
                         ((double)field.maximum - field.minimum) / (2 * tolerance);
-                    int bits = 2;
-                    while (bits <= 24 && ((1 << bits) - 1) < steps) bits++;
-                    Bits = bits <= 24 ? bits : 32;
+                    int bits = Wire.MinPrecision;
+                    while (bits <= Wire.MaxPrecision && ((1 << bits) - 1) < steps) bits++;
+                    Bits = bits <= Wire.MaxPrecision ? bits : 32;
                     if (boundedCompact && rotation && Column < 0) Bits = Math.Max(Bits, 18);
                 }
             }
@@ -143,11 +156,12 @@ namespace K13A.ANDC
     public sealed class ANDCSchema
     {
         internal readonly Layout[] Fields;
-        internal readonly int[] FixedBits = new int[25];
+        internal readonly int[] FixedBits = new int[Wire.MaxPrecision + 1];
         internal readonly int Columns;
         internal readonly int RawFixedBits;
         internal readonly int Capacity;
         internal readonly bool Adjustable;
+        internal int MinimumPrecision => Adjustable ? Wire.MinPrecision : Wire.MaxPrecision;
         public DecoderTarget Target { get; }
         public ulong Fingerprint { get; }
         public int Count => Fields.Length;
@@ -157,7 +171,7 @@ namespace K13A.ANDC
         public bool IsBoundedCompact { get; }
         public int MaxCorrections { get; }
         internal int CompactStart => IsBoundedCompact ? 9 : 8;
-        internal int CompactBody => CompactStart + (FixedBits[24] + 7) / 8;
+        internal int CompactBody => CompactStart + (FixedBits[Wire.MaxPrecision] + 7) / 8;
         internal LatentLayout[] Profiles { get; }
         public ANDCField this[int index] => Fields[index].Field;
 
@@ -245,7 +259,8 @@ namespace K13A.ANDC
                 else
                 {
                     RawFixedBits += layout.Scalar == FieldType.Bool ? 1 : layout.Size * 8;
-                    for (int cap = 2; cap <= 24; cap++) FixedBits[cap] += layout.ScalarBits(cap);
+                    for (int cap = Wire.MinPrecision; cap <= Wire.MaxPrecision; cap++)
+                        FixedBits[cap] += layout.ScalarBits(cap);
                 }
                 Adjustable |= f.policy == CompressionPolicy.FixedBudget;
                 writer.Write(f.key);
@@ -285,7 +300,7 @@ namespace K13A.ANDC
                 if (Columns != 1) throw new ArgumentException("Bounded Compact requires a final model array.");
                 ref readonly var last = ref Fields[Count - 1];
                 MaxCorrections = last.Field.capacity;
-                int packed = (last.ScalarBits(24) * last.Field.capacity + 7) / 8;
+                int packed = (last.ScalarBits(Wire.MaxPrecision) * last.Field.capacity + 7) / 8;
                 int scales = (last.Field.model.LatentSize + 15) / 16;
                 int latent = last.Field.model.LatentBytes - Math.Clamp(scales - 2, 0, 3);
                 if (last.Scalar == FieldType.Quaternion)
@@ -308,7 +323,7 @@ namespace K13A.ANDC
                 int groups = Columns == 0 ? 0 : (fields[Count - 1].model.LatentSize + 15) / 16;
                 MinPacketSize = MaxPacketSize - 4 * maxCorrections - Math.Clamp(groups - 2, 0, 3);
             }
-            else MinPacketSize = ANDCStream.Overhead + Columns * 2 + (FixedBits[2] + 7) / 8;
+            else MinPacketSize = ANDCStream.Overhead + Columns * 2 + (FixedBits[MinimumPrecision] + 7) / 8;
             if (MaxPacketSize > ushort.MaxValue)
                 throw new ArgumentException("Split this schema into packets of at most 65535 bytes.");
             writer.Flush();

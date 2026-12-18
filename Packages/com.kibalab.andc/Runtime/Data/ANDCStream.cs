@@ -4,8 +4,7 @@ namespace K13A.ANDC
 {
     public sealed class ANDCStream
     {
-        internal const int Overhead = 20;
-        private const uint Magic = 0x43444e41;
+        internal const int Overhead = Wire.HeaderSize + sizeof(uint);
         private readonly ANDCSchema _schema;
         private readonly ANDCFrame _scratch;
         private readonly byte[] _packet;
@@ -31,10 +30,10 @@ namespace K13A.ANDC
             }
             if (schema.Adjustable) _full = new byte[schema.MaxPacketSize];
             _blocks = new BlockCodec(schema);
-            Wire.Put32(_packet, 0, Magic);
+            Wire.Put32(_packet, 0, Wire.Magic);
             Wire.Put32(_packet, 4, (uint)schema.Fingerprint);
             Wire.Put32(_packet, 8, (uint)(schema.Fingerprint >> 32));
-            _packet[15] = (byte)(schema.Count - 1);
+            _packet[Wire.CountOffset] = (byte)(schema.Count - 1);
         }
 
         public bool TryEncode(ANDCFrame source, byte[] packet, out int written) =>
@@ -54,7 +53,7 @@ namespace K13A.ANDC
                 length = FitBudget(source, budget);
                 if (length == 0) return false;
             }
-            if (!_schema.IsCompact) Wire.Put16(_packet, 12, length);
+            if (!_schema.IsCompact) Wire.Put16(_packet, Wire.LengthOffset, length);
             Wire.Put32(_packet, length - 4, Wire.Crc(_packet, 0, length - 4));
             Buffer.BlockCopy(_packet, 0, packet, offset, length);
             written = length;
@@ -65,10 +64,10 @@ namespace K13A.ANDC
         {
             for (int i = 0; i < _schema.Count; i++)
                 if (source.Lengths[i] != _schema.Fields[i].Size) return 0;
-            if (!EncodeFixed(source, _schema.CompactStart, 24, false))
+            if (!EncodeFixed(source, _schema.CompactStart, Wire.MaxPrecision, false))
             {
-                if (_bounded == null || !EncodeFixed(source, 9, 24, true)) return 0;
-                int raw = 9 + (_schema.RawFixedBits + 7) / 8;
+                if (_bounded == null || !EncodeFixed(source, _schema.CompactStart, Wire.MaxPrecision, true)) return 0;
+                int raw = _schema.CompactStart + (_schema.RawFixedBits + 7) / 8;
                 return _bounded.WriteRaw(source.Data, _packet, raw, true) ? _schema.MaxPacketSize : 0;
             }
             int p = _schema.CompactBody;
@@ -114,13 +113,13 @@ namespace K13A.ANDC
 
         private int Encode(ANDCFrame source)
         {
-            const int cap = 24;
-            int p = 16;
+            const int cap = Wire.MaxPrecision;
+            int p = Wire.HeaderSize;
             int flags = cap;
             for (int i = 0; i < _schema.Count; i++)
             {
                 if (source.Has(i)) continue;
-                flags |= 128;
+                flags |= Wire.PresenceFlag;
                 int maskBytes = (_schema.Count + 7) / 8;
                 Array.Clear(_packet, p, maskBytes);
                 for (int j = 0; j < _schema.Count; j++)
@@ -131,11 +130,11 @@ namespace K13A.ANDC
             int fixedBits = _schema.FixedBits[cap];
             if (!EncodeFixed(source, p, cap, false))
             {
-                flags |= 64;
+                flags |= Wire.RawFlag;
                 fixedBits = _schema.RawFixedBits;
                 EncodeFixed(source, p, cap, true);
             }
-            _packet[14] = (byte)flags;
+            _packet[Wire.FlagsOffset] = (byte)flags;
             p += (fixedBits + 7) / 8;
             int directory = p;
             p += _schema.Columns * 2;
@@ -151,12 +150,12 @@ namespace K13A.ANDC
 
         private int FitBudget(ANDCFrame source, int budget)
         {
-            int mask = _full[14] & 128;
-            int start = 16 + (mask == 0 ? 0 : (_schema.Count + 7) / 8);
-            int fixedBits = (_full[14] & 64) != 0 ? _schema.RawFixedBits : _schema.FixedBits[24];
+            int mask = _full[Wire.FlagsOffset] & Wire.PresenceFlag;
+            int start = Wire.HeaderSize + (mask == 0 ? 0 : (_schema.Count + 7) / 8);
+            int fixedBits = (_full[Wire.FlagsOffset] & Wire.RawFlag) != 0 ? _schema.RawFixedBits : _schema.FixedBits[Wire.MaxPrecision];
             int directory = start + (fixedBits + 7) / 8;
             int first = directory + 2 * _schema.Columns;
-            for (int cap = 23; cap >= 2; cap--)
+            for (int cap = Wire.MaxPrecision - 1; cap >= Wire.MinPrecision; cap--)
             {
                 int dir = start + (_schema.FixedBits[cap] + 7) / 8;
                 int estimated = dir + 2 * _schema.Columns + 4;
@@ -181,7 +180,7 @@ namespace K13A.ANDC
                     dir = start + (_schema.RawFixedBits + 7) / 8;
                     EncodeFixed(source, start, cap, true);
                 }
-                _packet[14] = (byte)(mask | cap | (raw ? 64 : 0));
+                _packet[Wire.FlagsOffset] = (byte)(mask | cap | (raw ? Wire.RawFlag : 0));
                 int end = RepackColumns(source, cap, directory, dir);
                 if (end > 0 && end + 4 <= budget) return end + 4;
             }
@@ -259,17 +258,17 @@ namespace K13A.ANDC
                 return true;
             }
             int end = offset + length - 4;
-            if (Wire.U32(packet, offset) != Magic || Wire.U16(packet, offset + 12) != length ||
-                packet[offset + 15] + 1 != _schema.Count ||
+            if (Wire.U32(packet, offset) != Wire.Magic || Wire.U16(packet, offset + Wire.LengthOffset) != length ||
+                packet[offset + Wire.CountOffset] + 1 != _schema.Count ||
                 Wire.U32(packet, offset + 4) != (uint)_schema.Fingerprint ||
                 Wire.U32(packet, offset + 8) != (uint)(_schema.Fingerprint >> 32) ||
                 Wire.Crc(packet, offset, end) != Wire.U32(packet, end)) return false;
-            int flags = packet[offset + 14];
-            int cap = flags & 63;
-            if (cap < 2 || cap > 24 || (cap != 24 && !_schema.Adjustable)) return false;
-            bool raw = (flags & 64) != 0;
-            bool masked = (flags & 128) != 0;
-            int mask = offset + 16;
+            int flags = packet[offset + Wire.FlagsOffset];
+            int cap = flags & Wire.PrecisionMask;
+            if (cap < _schema.MinimumPrecision || cap > Wire.MaxPrecision) return false;
+            bool raw = (flags & Wire.RawFlag) != 0;
+            bool masked = (flags & Wire.PresenceFlag) != 0;
+            int mask = offset + Wire.HeaderSize;
             int start = mask + (masked ? (_schema.Count + 7) / 8 : 0);
             int fixedBits = raw ? _schema.RawFixedBits : _schema.FixedBits[cap];
             int directory = start + (fixedBits + 7) / 8;
