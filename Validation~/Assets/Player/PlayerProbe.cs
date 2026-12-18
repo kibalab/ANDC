@@ -19,6 +19,14 @@ public sealed class PlayerProbe : MonoBehaviour
         try
         {
             var args = Environment.GetCommandLineArgs();
+            int live = Array.IndexOf(args, "-tnmcStream");
+            if (live >= 0)
+            {
+                var model = Array.Find(models, m => m.name == "Linear128");
+                gameObject.AddComponent<StreamProbe>().Begin(model, rig, clip,
+                    int.Parse(args[live + 1]), int.Parse(args[live + 2]));
+                return;
+            }
             int study = Array.IndexOf(args, "-tnmcStudy");
             if (study >= 0)
             {

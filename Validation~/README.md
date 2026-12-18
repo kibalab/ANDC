@@ -3,6 +3,37 @@
 This Unity 2022.3.22f1 project loads the package from the adjacent source tree.
 Motion assets, trained weights and build outputs are local only.
 
+## Live motion terminal
+
+On Windows, build the validation Player with `BuildProbe.Run` after importing
+the rig, the development animation and `Assets/Generated/Linear128.tnmc`.
+From the repository root run:
+
+```powershell
+python Validation~/stream.py --fps 60
+```
+
+Use Python 3.10+ and an ANSI terminal with Unicode block and Braille glyphs.
+For a wide recording use about 146 columns by 43 rows. A taller 80-column
+terminal stacks the packet view below the rigs. Space freezes only the
+display, R resets the counters and Q quits. Use `--seconds 30` to end a run
+automatically. The supported target rates are 30, 60, 90 and 120 Hz.
+
+The Player loops the development clip through independent BoundedPose
+encoder and decoder instances, including Hips and the 51 model joints.
+Both rigs use the same projected view. The terminal displays 21 body
+markers per rig, the latest packet prefix in hex and five seconds of history.
+HDR includes the control byte. POSE includes the latent and any residuals.
+The full compressed packet includes CRC32. The terminal verifies the CRC
+again on receipt. No video encoder, TSMP transport or external server is used.
+
+Rates, median CPU codec times and rotation statistics use the last second.
+The decoded count and frames over the .25 degree bound are cumulative.
+Times exclude animation, applying the pose and terminal display. The rates
+exclude the localhost telemetry used to draw the TUI. The display refreshes
+at up to 24 Hz, separately from the codec. Inspect `Results/stream.log` for
+Player errors.
+
 ## Reproduce
 
 1. In this project, add a Humanoid rig at `Assets/Fixtures/Rig.fbx` and at
