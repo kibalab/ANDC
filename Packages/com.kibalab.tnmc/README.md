@@ -1,6 +1,10 @@
 # Trans Neural Motion Compression
 
 For general data compression, start with [TNMC3](Documentation~/Data.md).
+To use a TNM2 model with [Compact](Documentation~/Data.md#compact-layout),
+enable **Use Compact** on both TNMCHumanoid components and pass the exact
+length from `TryEncode(buffer, out int written)` to `TryApply(buffer, written)`.
+Leave it off for legacy packets. TNM1 models cannot use Compact.
 The Data Loopback sample needs no model or SDK. The rest of this page covers
 the original, dedicated TNMC1 and TNMC2 Humanoid codecs.
 

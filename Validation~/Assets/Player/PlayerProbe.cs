@@ -23,6 +23,7 @@ public sealed class PlayerProbe : MonoBehaviour
             GpuProbe.Run(dataShader);
             if (lights)
             {
+                DataProbe.CompactFloats(lights);
                 RateProbe.Budget(lights);
                 RateProbe.Sustain(lights);
                 using var probe = new NeuralProbe(dataShader, lights);
@@ -59,6 +60,9 @@ public sealed class PlayerProbe : MonoBehaviour
         if (!sender.Bind() || !receiver.Bind()) throw new Exception("Failed to bind the rigs");
 
         var bytes = new byte[model.PacketSize];
+        var vector = model.VectorModel;
+        using var compact = vector ? new NeuralProbe(dataShader, vector, model.MaxCorrections) : null;
+        var rotations = new Quaternion[model.JointCount];
         var material = new Material(shader);
         material.SetTexture("_TNMCWeights", model.DecoderTexture);
         var tex = new Texture2D(bytes.Length / 4, 1, TextureFormat.RGBA32, false, true);
@@ -86,6 +90,12 @@ public sealed class PlayerProbe : MonoBehaviour
                 allocated += GC.GetAllocatedBytesForCurrentThread() - initial;
             }
             bytesSent += length;
+            if (compact != null)
+            {
+                for (int i = 0; i < rotations.Length; i++)
+                    rotations[i] = source.GetBoneTransform(model.Joint(i)).localRotation;
+                compact.Pose(rotations);
+            }
             if (frame == 0) start = wrist.rotation;
             travel = Mathf.Max(travel, Quaternion.Angle(start, wrist.rotation));
             if (frame % 10 != 0) continue;
@@ -107,6 +117,17 @@ public sealed class PlayerProbe : MonoBehaviour
             }
         }
         if (travel < 1f) throw new Exception("Wrist did not move");
+        compact?.Report();
+        if (vector)
+        {
+            sender.useCompact = receiver.useCompact = true;
+            if (!sender.TryEncode(bytes, out int n) || n > sender.CompactSchema.MaxPacketSize ||
+                !receiver.TryApply(bytes, n) || receiver.CompactSchema.Fingerprint != sender.CompactSchema.Fingerprint)
+                throw new Exception("Compact humanoid binding failed");
+            sender.useCompact = receiver.useCompact = false;
+            if (!sender.TryEncode(bytes, out n) || !receiver.TryApply(bytes, n))
+                throw new Exception("Legacy humanoid rebinding failed");
+        }
         graph.Destroy();
         RenderTexture.ReleaseTemporary(rt);
         Destroy(tex);

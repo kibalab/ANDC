@@ -14,6 +14,7 @@ public static class VerifyVectors
         var lights = AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/Lights.tnv");
         var rotations = AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/Rotations.tnv");
         if (!lights || !rotations) throw new Exception("Missing trained vector models");
+        DataProbe.CompactFloats(lights);
         using (var probe = new NeuralProbe(shader, lights))
         {
             probe.Lights();
@@ -25,13 +26,16 @@ public static class VerifyVectors
         file.ReadBytes(n);
         var source = new Quaternion[n];
         using var pose = new NeuralProbe(shader, rotations);
+        using var compact = new NeuralProbe(shader, rotations, 1);
         while (file.BaseStream.Position < file.BaseStream.Length)
         {
             for (int i = 0; i < n; i++)
                 source[i] = new Quaternion(file.ReadSingle(), file.ReadSingle(), file.ReadSingle(), file.ReadSingle());
             pose.Pose(source);
+            compact.Pose(source);
         }
         pose.Report();
+        compact.Report();
     }
 
     public static void Compare()

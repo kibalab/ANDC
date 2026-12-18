@@ -114,6 +114,60 @@ mode is tried only when smaller than the current candidate. Large prediction
 errors are corrected individually or the entire block falls back. Tolerance
 in the profile, not the training command, controls the encoder.
 
+## Compact layout
+
+Use **Compact Layout** on Cpu or Gpu when every frame has the same fields
+and the transport already gives the exact byte count. Both endpoints must opt
+in. The standard layout remains the default for optional values, arbitrary
+arrays, strings, raw bytes, strict neural error bounds and the Udon CPU reader.
+Packets do not reference a previous frame. Preserve the returned length; a
+padded buffer is not a packet.
+
+For Humanoid motion, assign the same adaptive `.tnmc` to both
+`TNMCHumanoid` components and enable **Use Compact**. Match the correction
+threshold. The importer exposes the original weights as a vector subasset;
+the model file and bone order do not change. After `Bind()`, use
+`CompactSchema` for the shader layout. For direct access:
+
+```csharp
+var schema = TNMCSchema.CompactPose(model.VectorModel, model.MaxCorrections);
+var sender = new TNMCStream(schema);
+var receiver = new TNMCStream(schema);
+var send = new TNMCFrame(schema);
+var received = new TNMCFrame(schema);
+var buffer = new byte[schema.MaxPacketSize];
+
+if (send.TrySet(0, hips.localPosition) && send.TrySet(1, hips.localRotation) &&
+    send.TrySetArray(2, rotations) && sender.TryEncode(send, buffer, out int length) &&
+    receiver.TryDecode(buffer, length, received) &&
+    received.TryGetArray<Quaternion>(2, out var joints))
+    joints.CopyTo(destinationRotations);
+```
+
+`model` is a TNMCModel. Both rotation arrays use `model.Joint(i)` order
+without Hips. The Gpu preset fields are `hips` (lossless Vector3), `rotation`
+(Quaternion, FixedBudget, 18 bits per retained component), and `joints`
+(QuaternionArray, FixedBudget, full non-Hips count, vector subasset).
+The last field also accepts a rotation `.tnv` if both ends use that model.
+
+For other layouts, use `TNMCSchema.Compact(target, maxCorrections, fields)`.
+Use fixed scalars, optionally followed by **one** full-length FixedBudget
+float, Vector2, Vector3 or quaternion array with its own vector model.
+The model fixes the array precision. Choose zero correction slots except
+for rotation models with at most 64 joints, where 0..8 slots are allowed
+(no more than the joint count). Scalar precisions do not shrink to fit.
+Missing fields, short arrays, unrepresentable quantized scalars or an
+insufficient budget fail the encode rather than dropping data.
+
+**Correction Threshold** (1.5 degrees in the pose preset) triggers a
+limited number of corrections; it is **not** a maximum allowed error.
+The encoder tries the original scale and a lower quantization-error
+alternative per group. For rotations it reconstructs both candidate
+poses after corrections and only switches if the sum and peak of joint
+angular errors and the slot count do not increase. This costs extra
+sender CPU time and does not bound hand or foot position. See the
+[full-pose comparison](../../../Validation~/TNMC3.md#full-pose-comparison).
+
 ## Shader access
 
 Export the layout in the profile inspector, or bind the result of
@@ -134,14 +188,17 @@ if (!TNMCTryRead(field, elementIndex, value)) return 0;
 return value;
 ```
 
-Use actual unpadded byte count. `TNMCTryReadBits` returns uint4 lanes;
+Use the actual unpadded byte count. For the sample **TNMC/Read Field**
+shader set `_PacketBytes` to that length for Compact, or zero for standard
+packets. The TSMP shader adapter reads the length from the field.
+`TNMCTryReadBits` returns uint4 lanes;
 prefer it for exact int32, raw bits or UTF-8 bytes. Strings expose bytes,
 not glyphs. Opening verifies header and layout, **not** integrity. Verify
 `TNMCCheckCrc(v)` in a separate validation pass once per packet or validate
 before upload. Do not repeat a full CRC per vertex. The sample shader uses
 `_Field = -1` for checking the CRC. CRC detects corruption, not forgery.
 
-## TNM3 packet format (preview)
+## Standard TNM3 packet format (preview)
 
 All multi-byte values are little endian; bit streams are LSB first. Independent
 of TNM1 and TNM2. No version negotiation.
@@ -189,3 +246,34 @@ A correction consists of a uint16 component index and raw float, or a uint16
 joint index and one byte-aligned rotation at the profile precision (raw xyzw
 for 32-bit precision). The profile fixes the width; the block end gives the
 number of corrections. Neural data requires the exact model fingerprint.
+
+## Compact wire format (preview)
+
+The schema selects the format out of band. Compact uses the same byte and
+bit order but no magic, length, mask or field directory. Do not sniff it.
+
+| Offset | Bytes | Content |
+| --- | ---: | --- |
+| 0 | 8 | Schema fingerprint, domain-separated by `TNM3/compact/1` and slot count |
+| 8 | F | Required fixed fields at configured widths, padded to a byte |
+| 8 + F | L - S | Optional neural latent, including scales |
+| next | 4 per correction | Optional rotation residuals, highest error first |
+| end - 4 | 4 | IEEE CRC32 of all preceding bytes |
+
+For the pose preset, F = 19: Hips position at 8..19 and smallest-three
+rotation at 20..26. The latent begins at 27. L is the model's aligned
+latent size including G = ceil(latent dimensions / 16) exponent bytes.
+Let B be total length minus 12 and F. With a model, S = (L - B) mod 4
+in 0..3. Then (B + S - L) / 4 is the number of corrections. Without a
+model, B must be zero.
+
+S = 0 keeps G exponents. Otherwise store the minimum exponent in one byte,
+then G unsigned deltas at floor(8 × (G - S - 1) / G) bits each, padded to
+G - S bytes including the minimum. Choose the largest S that fits, capped
+at G - 2 and 3. Other latent bytes are unchanged. Each group uses step
+2^((exponent - 192)/8), with up to 16 values, widths shared by four lanes.
+A correction contains a 6-bit joint index and 2-bit band, then three bytes
+representing signed coordinates biased by 128. Multiply each unbiased
+coordinate by the band's range (1/64, 1/8, 1/2 or 4) divided by 127.
+For v = coordinates / 4 the correction quaternion is
+`(2v, 1 - dot(v,v)) / (1 + dot(v,v))`. Post-multiply the predicted rotation.

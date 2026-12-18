@@ -23,7 +23,58 @@ public static class DataProbe
         }
         Budgets();
         Controls();
+        Compact();
         Debug.Log("TNMC DATA PASS");
+    }
+
+    private static void Compact()
+    {
+        var schema = TNMCSchema.Compact(DecoderTarget.Cpu, 0,
+            new TNMCField("enable", FieldType.Bool), new TNMCField("cue", FieldType.Int32));
+        var stream = new TNMCStream(schema);
+        var src = new TNMCFrame(schema);
+        var dst = new TNMCFrame(schema);
+        var packet = Enumerable.Repeat((byte)171, 22).ToArray();
+        src.TrySet(0, true);
+        Require(!stream.TryEncode(src, packet, out _), "missing compact value");
+        src.TrySet(1, int.MinValue);
+        Require(!stream.TryEncode(src, packet, 2, 16, out _) && packet.All(x => x == 171), "compact short budget");
+        Require(stream.TryEncode(src, packet, 2, 17, out int n) && n == 17 &&
+            packet[1] == 171 && packet[19] == 171, "compact bounds");
+        Require(stream.TryDecode(packet, 2, n, dst) && dst.TryGet(0, out bool on) && on &&
+            dst.TryGet(1, out int value) && value == int.MinValue, "compact round trip");
+        var other = TNMCSchema.Compact(DecoderTarget.Cpu, 0,
+            new TNMCField("visible", FieldType.Bool), new TNMCField("cue", FieldType.Int32));
+        Require(!new TNMCStream(other).TryDecode(packet, 2, n, new TNMCFrame(other)), "compact schema mismatch");
+        for (int i = 0; i < n; i++)
+        {
+            Require(!stream.TryDecode(packet, 2, i, dst), "compact truncated");
+            packet[i + 2] ^= 128;
+            Require(!stream.TryDecode(packet, 2, n, dst), "compact damage");
+            packet[i + 2] ^= 128;
+        }
+        Require(dst.TryGet(1, out value) && value == int.MinValue, "compact atomic decode");
+        var metrics = new TNMCAnalyzer(schema);
+        Require(metrics.Measure(src) && metrics.PacketBytes == 17 && metrics[1].Violations == 0, "compact metrics");
+        Debug.Log("TNMC DATA compact PASS");
+    }
+
+    public static void CompactFloats(TNMCVectorModel model)
+    {
+        var schema = TNMCSchema.Compact(DecoderTarget.Cpu, 0,
+            new TNMCField("lights", FieldType.Float32Array, 128) { policy = CompressionPolicy.FixedBudget, model = model });
+        var codec = new TNMCStream(schema);
+        var src = new TNMCFrame(schema);
+        var dst = new TNMCFrame(schema);
+        var raw = new float[128];
+        var packet = new byte[schema.MaxPacketSize + 3];
+        Require(src.TrySetArray<float>(0, raw.AsSpan(0, 127)) && !codec.TryEncode(src, packet, out _), "short tensor");
+        for (int i = 0; i < raw.Length; i++) raw[i] = 0.5f + 0.25f * Mathf.Sin(i * Mathf.PI / 64);
+        Require(src.TrySetArray(0, raw) && codec.TryEncode(src, packet, 3, schema.MaxPacketSize, out int length) &&
+            codec.TryDecode(packet, 3, length, dst) && dst.Bytes(0).Length == 512, "compact tensor");
+        raw[0] = float.NaN;
+        Require(src.TrySetArray(0, raw) && !codec.TryEncode(src, packet, out _), "non-finite tensor");
+        Debug.Log("TNMC DATA compact tensor PASS");
     }
 
     private static void Exact(DecoderTarget target)

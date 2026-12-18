@@ -45,7 +45,64 @@ also tried a corrupted copy first: 310 rejections, no partial change to the
 last frame. No lighting-bound violations. This runs as a tight loop; it is not
 a video FPS, network loss or end-to-end latency test.
 
-## Model trade-off
+## Full pose comparison
+
+`ComparePose.Run` samples real Hips local position and rotation plus 51
+local joint rotations from the held-out clips at 30 Hz. The 844 B source
+is identical for both encoders. Each pair uses one imported TNM2 model,
+the same weights, joint order, 1.5 degree correction trigger and number
+of slots. Includes the actual packet length, including fingerprint and
+Compact CRC, not TSMP overhead or model distribution. We used this split
+to evaluate algorithm variants; it is separate from training but not an
+untouched final test of generalization.
+
+All 59,200 pairs (10 models × 5,920 poses) decoded. Each Compact packet
+was smaller. No frame regressed on mean or peak joint angle within
+the measurement tolerances (0.0001 degree on the sum, 0.00001 on peak).
+These are reconstruction results, **not** video or network loss rates.
+Sizes are min / mean / max, savings are min / overall / max. Angular
+columns give TNM2 / TNM3 Compact in degrees; the final column counts
+joint samples above 1 degree out of 301,920 per model as percentages.
+
+| Model | TNM2 B | Compact B | Compact saved % | Mean | P95 | Worst | Above 1 degree % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Adaptive64 | 64 / 64.00 / 64 | 61 / 62.00 / 63 | 92.54 / 92.65 / 92.77 | 3.82262 / 3.75732 | 9.72863 / 9.63243 | 40.42631 / 40.11951 | 84.325 / 83.684 |
+| Adaptive80 | 80 / 80.00 / 80 | 76 / 77.29 / 78 | 90.76 / 90.84 / 91.00 | 2.17902 / 1.98175 | 5.93490 / 5.31820 | 16.00871 / 14.43973 | 71.376 / 68.593 |
+| NoCorrection80 | 80 / 80.00 / 80 | 76 / 77.27 / 78 | 90.76 / 90.84 / 91.00 | 1.88116 / 1.69663 | 5.11354 / 4.59591 | 19.61843 / 17.04829 | 66.026 / 62.485 |
+| Adaptive88 | 84 / 87.98 / 88 | 80 / 85.30 / 87 | 89.69 / 89.89 / 90.52 | 1.57319 / 1.41730 | 4.44623 / 3.99974 | 16.79973 / 14.43878 | 56.676 / 52.743 |
+| Adaptive96 | 92 / 95.05 / 96 | 88 / 92.37 / 95 | 88.74 / 89.06 / 89.57 | 0.91195 / 0.82863 | 2.55341 / 2.27273 | 8.11761 / 6.71452 | 32.144 / 28.417 |
+| NoCorrection96 | 96 / 96.00 / 96 | 92 / 93.32 / 95 | 88.74 / 88.94 / 89.10 | 0.73117 / 0.69015 | 2.00982 / 1.89207 | 7.96361 / 7.96361 | 21.299 / 19.302 |
+| Multi96 | 84 / 95.97 / 96 | 81 / 93.13 / 94 | 88.86 / 88.97 / 90.40 | 1.52557 / 1.36944 | 4.14838 / 3.73895 | 12.20268 / 10.85210 | 58.200 / 54.091 |
+| Adaptive112 | 108 / 109.05 / 112 | 104 / 106.57 / 111 | 86.85 / 87.37 / 87.68 | 0.38143 / 0.36058 | 1.07545 / 1.01505 | 4.90679 / 3.54274 | 5.990 / 5.207 |
+| Adaptive128 | 124 / 124.09 / 128 | 120 / 121.76 / 127 | 84.95 / 85.57 / 85.78 | 0.14235 / 0.13823 | 0.39752 / 0.38663 | 1.58607 / 1.51360 | 0.432 / 0.406 |
+| Adaptive160 | 156 / 156.00 / 156 | 152 / 153.62 / 155 | 81.64 / 81.80 / 81.99 | 0.03481 / 0.03443 | 0.08374 / 0.08322 | 0.27494 / 0.26571 | 0.000 / 0.000 |
+
+Hips position was exact. Mean / peak Hips angle fell from 0.001673 /
+0.003003 to 0.000298 / 0.000537 degrees. Replaying both results on the
+rig, average hand/foot position error and the share above 10 mm decreased
+for every model. Adaptive128 went from 2.806 to 2.647 mm mean and from
+3.695% to 3.070% above 10 mm. Two maximum distances increased:
+Adaptive96 from 128.97 to 129.28 mm, Adaptive160 from 4.8833 to 4.8864 mm.
+Smaller local rotation errors do not guarantee smaller world-space errors.
+
+For quality, prefer Adaptive128 here. For over 90% savings, NoCorrection80
+saved 90.84% but its 17.05 degree peak is not comparable to Adaptive128.
+The slot threshold is not a hard limit. Use the standard ErrorBounded
+profile below if bounding every joint is more important than packet size.
+
+In a separate 120-frame Windows Player test, the Adaptive128 Compact
+stream took 135.58 / 41.82 microseconds to encode / decode after 20
+warmups, with no managed allocations in that timing region. The older
+Humanoid component clocked 72.39 / 42.39 microseconds including Transform
+access; the timings do not cover identical work. The extra candidate is
+evaluated only by the sender. The Player exercised all ten Compact models,
+including switching live Humanoid components back to legacy mode.
+The Editor probe with the 92 B rotation .tnv sampled every 41st packet on
+the GPU (max quaternion vector difference 3.817e-7 versus CPU). It also
+checked reordered, skipped, truncated and damaged packets. A separate VM
+probe checked a 13 B Compact flag and rejected a bit flip, not neural inference.
+
+## Standard model trade-off
 
 Unity Editor, same 5,920 held-out poses, 51 non-Hips local rotations
 (816 B), bound 1.5 degrees. This is **not** the 844 B full pose with Hips.
@@ -66,7 +123,7 @@ of a raw quaternion reduced the 80 B model's mean packet from 113.75 B
 and the 92 B model's observed maximum from 153 B. It raised their mean errors
 from 0.254098 and 0.142445 degrees respectively. The 92 B model used
 corrections on 135 frames. Max sampled CPU vs GPU difference 3.817e-7.
-The 90% average savings target at TNMC2 quality was **not** reached.
+This standard bounded run did not reach 90% average savings.
 Do not budget for the measured peak as a hard limit. An unfamiliar motion
 may require fallback; use an explicit budget and handle a rejected send.
 
@@ -119,11 +176,15 @@ foreach ($b in 56,68,80,92) {
 Invoke-Lab VerifyVectors.Compare
 Invoke-Lab VerifyVectors.Run
 Invoke-Lab VerifyVectors.Budget
+Invoke-Lab ComparePose.Run
 Invoke-Lab Verify.Run
 Invoke-Lab BuildProbe.Run
 & "$lab/Results/Player/TNMC.exe" -batchmode -force-d3d11 -logFile "$lab/Results/sustain.log" | Out-Null
 ```
 
+`ComparePose.Run` writes `Results/pose.csv` and checks for regressions
+against TNM2 on the same rig (not against the numbers in this table).
+It requires the Holdout FBXs and all ten adaptive models.
 `Verify.Run` and the standalone fixture require the older motion models
 and rig from the validation README. The integration lab does not. Supply
 local repositories containing the `v1.1.0` tags and optionally a Unity

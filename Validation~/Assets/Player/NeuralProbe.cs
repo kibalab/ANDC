@@ -11,22 +11,29 @@ public sealed class NeuralProbe : IDisposable
     private readonly TNMCStream _codec;
     private readonly TNMCFrame _input, _output;
     private readonly TNMCVectorModel _model;
+    private readonly bool _compact;
     private readonly Material _material;
     private readonly Texture2D _packet, _layout;
     private readonly RenderTexture _rt;
     private readonly byte[] _buffer;
+    private readonly byte[] _first;
+    private readonly TNMCFrame _randomAccess;
+    private readonly TNMCStream _reader;
+    private int _firstSize;
     private readonly float[] _lamps = new float[128];
     private int _min = int.MaxValue, _max, _frames, _inferred, _escapes, _samples;
     private double _sum;
     private float _worst, _gpuWorst;
     private long _bytes, _send, _apply;
 
-    public NeuralProbe(Shader shader, TNMCVectorModel model)
+    public NeuralProbe(Shader shader, TNMCVectorModel model, int slots = -1)
     {
         _model = model;
+        _compact = slots >= 0;
         var type = model.Rotations ? FieldType.QuaternionArray : FieldType.Float32Array;
         int count = model.InputBytes / (model.Rotations ? 16 : 4);
-        var schema = new TNMCSchema(DecoderTarget.Gpu, new TNMCField("values", type, count)
+        var schema = _compact ? TNMCSchema.CompactPose(model, slots) :
+            new TNMCSchema(DecoderTarget.Gpu, new TNMCField("values", type, count)
         {
             policy = CompressionPolicy.ErrorBounded, tolerance = model.Rotations ? 1.5f : 0.002f, model = model
         });
@@ -37,6 +44,12 @@ public sealed class NeuralProbe : IDisposable
         _layout = TNMCShaderLayout.Create(schema);
         _material.SetTexture("_TNMCSchema", _layout);
         _buffer = new byte[(schema.MaxPacketSize + 3) & ~3];
+        if (_compact)
+        {
+            _reader = new TNMCStream(schema);
+            _randomAccess = new TNMCFrame(schema);
+            _first = new byte[_buffer.Length];
+        }
         _packet = new Texture2D(_buffer.Length / 4, 1, TextureFormat.RGBA32, false, true);
         _material.SetTexture("_TNMCPacket", _packet);
         _rt = RenderTexture.GetTemporary(count, 1, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
@@ -60,14 +73,55 @@ public sealed class NeuralProbe : IDisposable
         _max = Math.Max(_max, size);
         _bytes += size;
         _frames++;
-        if (_buffer[18] == (byte)BlockMode.Neural)
+        if (_compact || _buffer[18] == (byte)BlockMode.Neural)
         {
             _inferred++;
-            if (size > 25 + _model.LatentBytes) _escapes++;
+            if (size > (_compact ? 31 : 25) + _model.LatentBytes) _escapes++;
         }
         if (!gpu) return null;
+        if (_compact)
+        {
+            if (_firstSize == 0)
+            {
+                _firstSize = size;
+                Array.Copy(_buffer, _first, size);
+            }
+            else CheckRandomAccess(size);
+            _material.SetInteger("_PacketBytes", size);
+            _material.SetInteger("_Field", -1);
+        }
         _packet.LoadRawTextureData(_buffer);
         _packet.Apply(false);
+        if (_compact)
+        {
+            if (Read()[0].x != 1) throw new Exception("Compact GPU CRC");
+            _material.SetInteger("_Field", 0);
+            if (Read()[0].y != 1.25f) throw new Exception("Compact GPU position");
+            _material.SetInteger("_Field", 1);
+            if (!_output.TryGet(1, out Quaternion root) ||
+                (Read()[0] - new Vector4(root.x, root.y, root.z, root.w)).magnitude > 1e-5f)
+                throw new Exception("Compact GPU root");
+            _material.SetInteger("_Field", 2);
+        }
+        return Read();
+    }
+
+    private void CheckRandomAccess(int size)
+    {
+        if (!_reader.TryDecode(_buffer, size, _randomAccess) ||
+            !_reader.TryDecode(_first, _firstSize, _randomAccess)) throw new Exception("Reordered compact frames");
+        _buffer[27] ^= 1;
+        if (_reader.TryDecode(_buffer, size, _randomAccess)) throw new Exception("Damaged neural data");
+        _buffer[27] ^= 1;
+        for (int n = 0; n < size; n++)
+            if (_reader.TryDecode(_buffer, n, _randomAccess)) throw new Exception("Truncated neural data");
+        if (!_reader.TryDecode(_buffer, size, _randomAccess)) throw new Exception("Compact recovery");
+        for (int i = 0; i < _output.Schema.Count; i++)
+            if (!_output.Bytes(i).SequenceEqual(_randomAccess.Bytes(i))) throw new Exception("History dependency");
+    }
+
+    private Vector4[] Read()
+    {
         Graphics.Blit(null, _rt, _material);
         var read = AsyncGPUReadback.Request(_rt, 0);
         read.WaitForCompletion();
@@ -77,15 +131,21 @@ public sealed class NeuralProbe : IDisposable
 
     public void Pose(Quaternion[] source)
     {
-        if (!_input.TrySetArray(0, source)) throw new Exception("Pose layout");
+        int index = _compact ? 2 : 0;
+        if (_compact)
+        {
+            _input.TrySet(0, new Vector3(-1, 1.25f, 3));
+            _input.TrySet(1, Quaternion.Euler(28, _frames % 360, 43));
+        }
+        if (!_input.TrySetArray(index, source)) throw new Exception("Pose layout");
         var gpu = Process(_frames % 41 == 0);
-        if (!_output.TryGetArray<Quaternion>(0, out var values)) throw new Exception("Pose output");
+        if (!_output.TryGetArray<Quaternion>(index, out var values)) throw new Exception("Pose output");
         for (int i = 0; i < source.Length; i++)
         {
             var q = values[i];
             var delta = Quaternion.Inverse(source[i]) * q;
             float error = 2f * Mathf.Rad2Deg * Mathf.Atan2(new Vector3(delta.x, delta.y, delta.z).magnitude, Mathf.Abs(delta.w));
-            if (!(error <= 1.50001f)) throw new Exception("Angular bound " + error);
+            if (!_compact && !(error <= 1.50001f)) throw new Exception("Angular bound " + error);
             Track(error);
             if (gpu != null)
             {
@@ -133,7 +193,7 @@ public sealed class NeuralProbe : IDisposable
     public void Report()
     {
         double us = 1e6 / ((_frames - 20) * (double)Stopwatch.Frequency);
-        Debug.Log($"TNMC DATA neural={_model.name} frames={_frames} neural={_inferred} corrected={_escapes} bytes={_min}/{(double)_bytes/_frames:F2}/{_max} mean={_sum/_samples:F6} worst={_worst:F6} gpu={_gpuWorst:E3} encodeUs={_send*us:F2} decodeUs={_apply*us:F2}");
+        Debug.Log($"TNMC DATA neural={_model.name} compact={_compact} frames={_frames} neural={_inferred} corrected={_escapes} bytes={_min}/{(double)_bytes/_frames:F2}/{_max} mean={_sum/_samples:F6} worst={_worst:F6} gpu={_gpuWorst:E3} encodeUs={_send*us:F2} decodeUs={_apply*us:F2}");
         if (_inferred == 0 || !(_gpuWorst < 0.00001f)) throw new Exception("Neural GPU mismatch");
     }
 
