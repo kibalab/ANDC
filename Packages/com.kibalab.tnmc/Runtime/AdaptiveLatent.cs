@@ -15,7 +15,7 @@ namespace K13A.TNMC
             return steps;
         }
 
-        private static int BestScale(float[] latent, byte[] widths, int start, int end, int exponent)
+        private static int BestScale(float[] latent, byte[] widths, int start, int end, int exponent, float[] importance)
         {
             float best = float.PositiveInfinity;
             int result = exponent;
@@ -28,12 +28,12 @@ namespace K13A.TNMC
                     int mask = (1 << widths[i / 4]) - 1;
                     int code = Mathf.Clamp(Mathf.RoundToInt(latent[i] / step + 0.5f * mask), 0, mask);
                     float delta = latent[i] - (code - 0.5f * mask) * step;
-                    if (Mathf.Abs(delta) > step)
+                    if (importance == null && Mathf.Abs(delta) > step)
                     {
                         error = float.PositiveInfinity;
                         break;
                     }
-                    error += delta * delta;
+                    error += delta * delta * (importance == null ? 1 : importance[i]);
                 }
                 if (error >= best) continue;
                 best = error;
@@ -43,7 +43,7 @@ namespace K13A.TNMC
         }
 
         internal static void Encode(byte[] packet, int cursor, int length, byte[] widths, float[] latent,
-            bool refine = false)
+            bool refine = false, float[] importance = null)
         {
             int k = widths.Length * 4;
             int bit = (cursor + (k + 15) / 16) * 8;
@@ -58,7 +58,7 @@ namespace K13A.TNMC
                     peak = Mathf.Max(peak, 2 * Mathf.Abs(latent[i]) / mask);
                 }
                 int exponent = peak == 0 ? 1 : Mathf.Clamp(192 + Mathf.CeilToInt(8 * Mathf.Log(peak, 2)), 1, 255);
-                if (refine && peak > 0) exponent = BestScale(latent, widths, start, end, exponent);
+                if (refine && peak > 0) exponent = BestScale(latent, widths, start, end, exponent, importance);
                 packet[cursor++] = (byte)exponent;
                 float step = Steps[exponent];
                 for (int i = start; i < end; i++)

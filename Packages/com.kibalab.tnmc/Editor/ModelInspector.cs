@@ -13,6 +13,8 @@ namespace K13A.TNMC.Editor
             var model = (TNMCModel)target;
             EditorGUILayout.LabelField("Model ID", model.Fingerprint);
             EditorGUILayout.LabelField("Format", $"TNM{model.FormatVersion} / {model.LatentSize} latents");
+            if (model.VectorModel)
+                EditorGUILayout.LabelField("Decoder", model.VectorModel.IsLinear ? "Linear" : "Quadratic");
             EditorGUILayout.LabelField("Packet", model.MaxCorrections == 0 ? $"{model.PacketSize} bytes" :
                 $"{model.BasePacketSize} to {model.PacketSize} bytes");
             EditorGUILayout.LabelField("Peak at 60 poses/s", $"{model.PacketSize * 0.48f:F2} kbit/s");
