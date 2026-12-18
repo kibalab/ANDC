@@ -34,7 +34,7 @@ class Sample:
 
 def read_frame(pipe):
     frame = Sample(*HEADER.unpack(pipe.read(HEADER.size)))
-    if not 0 <= frame.size <= 65535:
+    if frame.raw <= 0 or not 0 <= frame.size <= 65535:
         raise ValueError("Invalid telemetry length")
     packet = pipe.read(frame.size)
     if len(packet) != frame.size:
@@ -63,19 +63,32 @@ class Timings:
 
 
 class Stats:
-    def __init__(self):
+    def __init__(self, first_index=1):
         self.encode, self.decode = Timings(), Timings()
+        self.next_index = first_index
+        self.missing = 0
         self.start = None
         self.elapsed = self.sent = self.violations = 0
-        self.input_bytes = self.sent_raw = self.compressed = 0
+        self.sent_raw = self.compressed = 0
         self.error = self.peak = 0
 
+    @property
+    def expected(self):
+        return self.encode.count + self.missing
+
+    @property
+    def failed(self):
+        return self.decode.count != self.expected or self.violations != 0
+
     def add(self, frame):
+        if frame.index < self.next_index:
+            raise ValueError(f"Duplicate or out-of-order telemetry: expected {self.next_index}, got {frame.index}")
+        self.missing += frame.index - self.next_index
+        self.next_index = frame.index + 1
         if self.start is None:
             self.start = frame.seconds
         self.elapsed = frame.seconds - self.start
         self.encode.add(frame.encode)
-        self.input_bytes += frame.raw
         if frame.size:
             self.sent += 1
             self.sent_raw += frame.raw
@@ -84,7 +97,8 @@ class Stats:
             self.decode.add(frame.decode)
             self.error += frame.mean
             self.peak = max(self.peak, frame.peak)
-            self.violations += not frame.peak <= .25
+            if not frame.peak <= 0.25:
+                self.violations += 1
 
 
 def report(stats, total, state, color):
@@ -98,8 +112,8 @@ def report(stats, total, state, color):
 
     count = stats.encode.count
     fps = (count - 1) / stats.elapsed if stats.elapsed else 0
-    rate = fps * .008 / count
-    source = stats.input_bytes * rate
+    rate = fps * 0.008 / count if count else 0
+    source = stats.sent_raw * rate
     tx = stats.compressed * rate
     size = bitrate = error = "-"
     if stats.sent:
@@ -107,13 +121,18 @@ def report(stats, total, state, color):
         raw = stats.sent_raw / stats.sent
         sent = stats.compressed / stats.sent
         size = f"{raw:.0f} B → {sent:.1f} B".ljust(21) + style(f"{ratio:.2f}x", GREEN)
-        bitrate = f"{source:.1f} → {tx:.1f} kbps".ljust(21) + style(f"{100 * (1 - 1 / ratio):.1f}% saved", GREEN)
+        if stats.elapsed:
+            savings = 100 * (1 - stats.compressed / stats.sent_raw)
+            bitrate = f"{source:.1f} → {tx:.1f} kbps".ljust(21) + style(f"{savings:.1f}% saved", GREEN)
     if stats.decode.count:
         error = f"{stats.error / stats.decode.count:.3f}° mean".ljust(21) + f"{stats.peak:.3f}° max"
     minutes, seconds = divmod(int(total.elapsed), 60)
-    accepted, attempts = total.decode.count, total.encode.count
+    accepted, attempts = total.decode.count, total.expected
     decoded = style(f"{accepted:,}/{attempts:,}", GREEN if accepted == attempts else PINK)
     bad = style(f"{total.violations:,} over 0.25°", PINK if total.violations else DIM)
+    rejected = total.encode.count - total.sent
+    invalid = total.sent - accepted
+    losses = f"{rejected:,} rejected   {invalid:,} invalid   {total.missing:,} missing"
     return [
         style("&C  Adaptive Neural Data Compression"),
         f"    Linear128   52 joints   {fps:.1f} fps   " + style(state, DIM),
@@ -125,7 +144,7 @@ def report(stats, total, state, color):
         f"Frame size    {size}",
         f"Bitrate       {bitrate}",
         f"Joint error   {error}",
-        "",
+        style(losses, PINK) if accepted != attempts else "",
         f"{minutes:02}:{seconds:02}   {decoded} frames decoded   {bad}",
     ]
 
@@ -179,7 +198,7 @@ def run(pipe, duration, live):
             frame = read_frame(pipe)
             key = keypress()
             if key == "r":
-                total = Stats()
+                total = Stats(frame.index)
                 window.clear()
                 frozen = False
             total.add(frame)
@@ -191,7 +210,7 @@ def run(pipe, duration, live):
             if key == " ":
                 frozen = not frozen
             if live and (key in (" ", "r") or (not frozen and frame.seconds >= redraw)):
-                stats = Stats()
+                stats = Stats(window[0].index)
                 for sample in window:
                     stats.add(sample)
                 display(stats, "paused" if frozen else "last 1s")
@@ -202,7 +221,7 @@ def run(pipe, duration, live):
             print(ESC + "0m" + ESC + "?25h", flush=True)
         if restore:
             restore()
-    return int(total.decode.count != total.encode.count or total.violations != 0)
+    return int(total.failed)
 
 
 def main():
@@ -226,7 +245,7 @@ def main():
             with conn, conn.makefile("rb") as pipe:
                 conn.settimeout(5)
                 return run(pipe, args.seconds, args.live or sys.stdout.isatty())
-        except (OSError, struct.error, EOFError) as exc:
+        except (OSError, struct.error, EOFError, ValueError) as exc:
             raise SystemExit(f"Unity stream interrupted: {exc}. Check {log}") from exc
         finally:
             try:

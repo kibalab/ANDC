@@ -29,7 +29,15 @@ Live timings, average frame sizes, bitrates and joint errors use the last
 second and refresh five times per second. The decoded count and frames
 over the 0.25 degree bound are cumulative. Times exclude animation, pose
 application and terminal display. Packet sizes include CRC32 but exclude
-localhost telemetry. Inspect `Results/stream.log` for Player errors.
+localhost telemetry. Both sides of the bitrate comparison use the same
+emitted frames, including packets that failed to decode. Rejected inputs
+never count as compression savings. The denominator for decoded frames also
+includes gaps in the Player's telemetry sequence. The display separates
+encoder rejections, invalid packets and missing indices. These are not a
+measurement of network loss or missed Unity frame deadlines. A gap, a
+failed frame, an out-of-order index or a bound violation fails the run.
+Inspect `Results/stream.log` for Player errors. Run
+`python -B Validation~/test_stream.py` to check the counters without Unity.
 
 ## Reproduce
 
