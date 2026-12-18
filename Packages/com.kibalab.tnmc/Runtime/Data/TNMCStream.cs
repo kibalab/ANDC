@@ -12,6 +12,7 @@ namespace K13A.TNMC
         private readonly byte[] _full;
         private readonly BlockCodec _blocks;
         private readonly VectorPredictor _compactVector;
+        private readonly BoundedBlock _bounded;
 
         public TNMCStream(TNMCSchema schema)
         {
@@ -22,7 +23,8 @@ namespace K13A.TNMC
             {
                 Wire.Put32(_packet, 0, (uint)schema.Fingerprint);
                 Wire.Put32(_packet, 4, (uint)(schema.Fingerprint >> 32));
-                if (schema.Columns != 0)
+                if (schema.IsBoundedCompact) _bounded = new BoundedBlock(schema.Fields[schema.Count - 1]);
+                else if (schema.Columns != 0)
                     _compactVector = new VectorPredictor(schema.Fields[schema.Count - 1], true, schema.MaxCorrections);
                 return;
             }
@@ -62,8 +64,18 @@ namespace K13A.TNMC
         {
             for (int i = 0; i < _schema.Count; i++)
                 if (source.Lengths[i] != _schema.Fields[i].Size) return 0;
-            if (!EncodeFixed(source, 8, 24, false)) return 0;
+            if (!EncodeFixed(source, _schema.CompactStart, 24, false))
+            {
+                if (_bounded == null || !EncodeFixed(source, 9, 24, true)) return 0;
+                int raw = 9 + (_schema.RawFixedBits + 7) / 8;
+                return _bounded.WriteRaw(source.Data, _packet, raw, true) ? _schema.MaxPacketSize : 0;
+            }
             int p = _schema.CompactBody;
+            if (_bounded != null)
+            {
+                int n = _bounded.Encode(source.Data, _packet, p);
+                return n == 0 ? 0 : p + n + 4;
+            }
             if (_compactVector == null) return p + 4;
             int start = _schema.Fields[_schema.Count - 1].Offset;
             int bytes = _compactVector.Encode(source.Data, start, _packet, p, _packet.Length - p - 4, true);
@@ -76,17 +88,24 @@ namespace K13A.TNMC
                 Wire.U32(packet, offset + 4) != (uint)(_schema.Fingerprint >> 32)) return false;
             int end = offset + length - 4;
             if (Wire.Crc(packet, offset, end) != Wire.U32(packet, end)) return false;
-            int bit = (offset + 8) * 8;
+            bool raw = _bounded != null && packet[offset + 8] == BoundedBlock.RawFrame;
+            if (raw && length != _schema.MaxPacketSize) return false;
+            int bit = (offset + _schema.CompactStart) * 8;
             for (int i = 0; i < _schema.Count; i++)
             {
                 ref readonly var l = ref _schema.Fields[i];
                 if (l.Variable)
                 {
-                    if (!_compactVector.Decode(packet, offset + _schema.CompactBody, end, _scratch.Data, l.Offset, true))
+                    if (_bounded != null)
+                    {
+                        if (!_bounded.Decode(packet, packet[offset + 8], (bit + 7) / 8, end, _scratch.Data)) return false;
+                    }
+                    else if (!_compactVector.Decode(packet, offset + _schema.CompactBody, end, _scratch.Data, l.Offset, true))
                         return false;
                 }
-                else if (!Quantization.Decode(l, l.Bits, packet, ref bit, _scratch.Data, l.Offset, l.Size))
+                else if (!Quantization.Decode(l, raw ? 32 : l.Bits, packet, ref bit, _scratch.Data, l.Offset, l.Size))
                     return false;
+                if (_bounded != null && !l.Variable && !BoundedBlock.Valid(l, _scratch.Data)) return false;
                 _scratch.Lengths[i] = l.Size;
             }
             return true;
@@ -212,6 +231,7 @@ namespace K13A.TNMC
             {
                 ref readonly var l = ref _schema.Fields[i];
                 if (l.Variable) continue;
+                if (_bounded != null && !BoundedBlock.Valid(l, source.Data)) return false;
                 if (!source.Has(i))
                 {
                     int remaining = raw && l.Scalar != FieldType.Bool ? l.Size * 8 : l.ScalarBits(cap);

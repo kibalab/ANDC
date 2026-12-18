@@ -51,7 +51,7 @@ namespace K13A.TNMC
         internal bool Variable => Column >= 0;
         internal bool Lossy => Field.policy != CompressionPolicy.Lossless;
 
-        internal Layout(TNMCField field, int offset, int column)
+        internal Layout(TNMCField field, int offset, int column, bool boundedCompact = false)
         {
             if (field.type < FieldType.Bool || field.type > FieldType.UTF8StringArray ||
                 field.policy > CompressionPolicy.FixedBudget)
@@ -98,6 +98,7 @@ namespace K13A.TNMC
                     int bits = 2;
                     while (bits <= 24 && ((1 << bits) - 1) < steps) bits++;
                     Bits = bits <= 24 ? bits : 32;
+                    if (boundedCompact && rotation && Column < 0) Bits = Math.Max(Bits, 18);
                 }
             }
             Field = field;
@@ -128,8 +129,10 @@ namespace K13A.TNMC
         public int MaxPacketSize { get; }
         public int MinPacketSize { get; }
         public bool IsCompact { get; }
+        public bool IsBoundedCompact { get; }
         public int MaxCorrections { get; }
-        internal int CompactBody => 8 + (FixedBits[24] + 7) / 8;
+        internal int CompactStart => IsBoundedCompact ? 9 : 8;
+        internal int CompactBody => CompactStart + (FixedBits[24] + 7) / 8;
         public TNMCField this[int index] => Fields[index].Field;
 
         public TNMCSchema(params TNMCField[] fields) : this(DecoderTarget.Cpu, fields) { }
@@ -150,12 +153,28 @@ namespace K13A.TNMC
                     { policy = CompressionPolicy.FixedBudget, model = model, tolerance = thresholdDegrees });
         }
 
-        private TNMCSchema(DecoderTarget target, bool compact, int maxCorrections, TNMCField[] fields)
+        public static TNMCSchema BoundedPose(TNMCVectorModel model, float maxDegrees = 0.25f,
+            DecoderTarget target = DecoderTarget.Gpu)
+        {
+            if (!model || !model.Rotations) throw new ArgumentException("Use a rotation vector model.", nameof(model));
+            return BoundedCompact(target, new TNMCField("hips", FieldType.Vector3),
+                new TNMCField("rotation", FieldType.Quaternion)
+                    { policy = CompressionPolicy.ErrorBounded, tolerance = maxDegrees },
+                new TNMCField("joints", FieldType.QuaternionArray, model.InputBytes / 16)
+                    { policy = CompressionPolicy.ErrorBounded, model = model, tolerance = maxDegrees });
+        }
+
+        public static TNMCSchema BoundedCompact(DecoderTarget target, params TNMCField[] fields) =>
+            new TNMCSchema(target, true, 0, fields, true);
+
+        private TNMCSchema(DecoderTarget target, bool compact, int maxCorrections, TNMCField[] fields,
+            bool bounded = false)
         {
             if (target > DecoderTarget.Portable || fields == null || fields.Length < 1 || fields.Length > 256)
                 throw new ArgumentException("Expected a decoder target and 1 to 256 fields.");
             Target = target;
             IsCompact = compact;
+            IsBoundedCompact = bounded;
             MaxCorrections = maxCorrections;
             Fields = new Layout[fields.Length];
             var keys = new HashSet<string>(StringComparer.Ordinal);
@@ -166,7 +185,7 @@ namespace K13A.TNMC
             {
                 if (target == DecoderTarget.Portable || maxCorrections < 0 || maxCorrections > 8)
                     throw new ArgumentException("Compact requires CPU or GPU and 0 to 8 correction slots.");
-                writer.Write("TNM3/compact/1");
+                writer.Write(bounded ? "TNM3/compact/2" : "TNM3/compact/1");
                 writer.Write(maxCorrections);
             }
             writer.Write((byte)target);
@@ -175,7 +194,9 @@ namespace K13A.TNMC
                 var f = fields[i];
                 if (string.IsNullOrWhiteSpace(f.key) || !keys.Add(f.key))
                     throw new ArgumentException("Each field needs a unique key: " + f.key);
-                var layout = new Layout(f, Capacity, Columns);
+                if (bounded && f.policy == CompressionPolicy.FixedBudget)
+                    throw new ArgumentException("Bounded Compact does not allow budgeted fields.");
+                var layout = new Layout(f, Capacity, Columns, bounded);
                 if (compact && layout.Variable && (i != fields.Length - 1 || !f.model))
                     throw new ArgumentException("Compact allows only one variable field: a final, full-length vector model.");
                 Fields[i] = layout;
@@ -196,7 +217,7 @@ namespace K13A.TNMC
                 writer.Write(layout.Size);
                 writer.Write((byte)f.policy);
                 writer.Write(layout.Bits);
-                if (layout.Lossy && layout.Scalar != FieldType.Quaternion && !(compact && f.model))
+                if (layout.Lossy && layout.Scalar != FieldType.Quaternion && (bounded || !(compact && f.model)))
                 {
                     writer.Write(f.minimum);
                     writer.Write(f.maximum);
@@ -205,7 +226,9 @@ namespace K13A.TNMC
                 writer.Write((bool)f.model);
                 if (f.model)
                 {
-                    var required = compact ? CompressionPolicy.FixedBudget : CompressionPolicy.ErrorBounded;
+                    var required = compact && !bounded ? CompressionPolicy.FixedBudget : CompressionPolicy.ErrorBounded;
+                    if (bounded && f.model.Rotations && f.capacity > 64)
+                        throw new ArgumentException("Bounded Compact supports at most 64 rotations per block.");
                     if (target == DecoderTarget.Portable || f.policy != required ||
                         f.type < FieldType.Float32Array || f.type > FieldType.QuaternionArray ||
                         f.model.Rotations != (f.type == FieldType.QuaternionArray) || f.model.InputBytes != layout.Size)
@@ -221,7 +244,18 @@ namespace K13A.TNMC
                 }
             }
             MaxPacketSize = TNMCStream.Overhead + (Count + 7) / 8 + (RawFixedBits + 7) / 8 + variableBytes;
-            if (compact)
+            if (bounded)
+            {
+                if (Columns != 1) throw new ArgumentException("Bounded Compact requires a final model array.");
+                ref readonly var last = ref Fields[Count - 1];
+                MaxCorrections = last.Field.capacity;
+                int packed = (last.ScalarBits(24) * last.Field.capacity + 7) / 8;
+                int scales = (last.Field.model.LatentSize + 15) / 16;
+                int latent = last.Field.model.LatentBytes - Math.Clamp(scales - 2, 0, 3);
+                MinPacketSize = CompactBody + Math.Min(packed, latent) + 4;
+                MaxPacketSize = CompactStart + (RawFixedBits + 7) / 8 + last.Size + 4;
+            }
+            else if (compact)
             {
                 if (Columns == 0 && maxCorrections != 0)
                     throw new ArgumentException("Corrections require a rotation model.");

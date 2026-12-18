@@ -28,18 +28,23 @@ namespace K13A.TNMC
                 if (joint < 0) break;
                 errors[joint] = 0;
                 Vector3 v = TNMCCodec.Project(Quaternion.Inverse(decoded[joint]) * rotations[joint].normalized);
-                float peak = Mathf.Max(Mathf.Abs(v.x), Mathf.Max(Mathf.Abs(v.y), Mathf.Abs(v.z)));
-                int band = 0;
-                while (band < 3 && peak > Range(band)) band++;
-                float scale = 127f / Range(band);
-                if (peak * scale <= 0.5f) continue;
-                int offset = start + count * 4;
-                packet[offset] = (byte)(joint | (band << 6));
-                for (int j = 0; j < 3; j++)
-                    packet[offset + 1 + j] = (byte)(128 + Mathf.Clamp(Mathf.RoundToInt(v[j] * scale), -127, 127));
+                if (!TryWrite(packet, start + count * 4, joint, v)) continue;
                 count++;
             }
             return count;
+        }
+
+        internal static bool TryWrite(byte[] packet, int offset, int joint, Vector3 v)
+        {
+            float peak = Mathf.Max(Mathf.Abs(v.x), Mathf.Max(Mathf.Abs(v.y), Mathf.Abs(v.z)));
+            int band = 0;
+            while (band < 3 && peak > Range(band)) band++;
+            float scale = 127f / Range(band);
+            if (peak * scale <= 0.5f) return false;
+            packet[offset] = (byte)(joint | (band << 6));
+            for (int j = 0; j < 3; j++)
+                packet[offset + 1 + j] = (byte)(128 + Mathf.Clamp(Mathf.RoundToInt(v[j] * scale), -127, 127));
+            return true;
         }
 
         internal static bool Apply(Span<Quaternion> decoded, byte[] packet, int start, int count)

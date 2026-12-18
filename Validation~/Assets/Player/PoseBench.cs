@@ -147,6 +147,8 @@ public sealed class PoseBench
         Array.Sort(reach);
         double mean = size.Average();
         int violations = errors.Count(e => e > 0.25);
+        if (_source?.Schema.IsBoundedCompact == true && (violations != 0 || maxHip > .25 || jitter > .00001))
+            throw new Exception("Bound violation: " + split);
         log.WriteLine(string.Join(",", split, _name, count, size.First(), mean, Percentile(size,.95), Percentile(size,.99),
             size.Last(), 100 * (1 - mean / (28 + n * 16)), size.Count(v => v > 128), errors.Average(),
             Math.Sqrt(errors.Average(e => e * e)), Percentile(errors,.95), Percentile(errors,.99), errors.Last(),
@@ -213,11 +215,13 @@ public sealed class PoseBench
                 { policy = CompressionPolicy.ErrorBounded, tolerance = .25f })),
             new PoseBench("TNM2", legacy),
             new PoseBench("adaptive", legacy, TNMCSchema.CompactPose(legacy.VectorModel)),
-            new PoseBench("linear", model, TNMCSchema.CompactPose(model.VectorModel))
+            new PoseBench("linear", model, TNMCSchema.CompactPose(model.VectorModel)),
+            new PoseBench("bounded", model, TNMCSchema.BoundedPose(model.VectorModel))
         };
         string[] sets = label == "blind" ? new[] { "blind" } :
             new[] { "holdout", "challenge", "still", "micro", "fingers", "cut" };
         var source = Read(root, sets[0], model);
+        BoundedProbe.Run(model.VectorModel, source.Take(n).ToArray());
         foreach (var set in sets)
         {
             var samples = set == sets[0] ? source : set == "challenge" ? Read(root, set, model) : Stress(source, model, set);

@@ -110,7 +110,8 @@ namespace K13A.TNMC
 
             var schema = frame.Schema;
             int flags = schema.IsCompact ? 24 : _buffer[14], cap = flags & 63;
-            bool raw = (flags & 64) != 0;
+            byte control = schema.IsBoundedCompact ? _buffer[8] : (byte)0;
+            bool raw = (flags & 64) != 0 || control == BoundedBlock.RawFrame;
             int fixedBits = raw ? schema.RawFixedBits : schema.FixedBits[cap];
             int dir = 16 + ((flags & 128) == 0 ? 0 : (schema.Count + 7) / 8) + (fixedBits + 7) / 8;
             int block = dir + schema.Columns * 2;
@@ -124,8 +125,9 @@ namespace K13A.TNMC
                 BlockMode mode;
                 if (l.Variable && schema.IsCompact)
                 {
-                    mode = BlockMode.Neural;
-                    bits = (size - 4 - schema.CompactBody) * 8;
+                    mode = control == BoundedBlock.Packed ? BlockMode.Packed :
+                        control == BoundedBlock.Raw || raw ? BlockMode.Raw : BlockMode.Neural;
+                    bits = (size - 4 - schema.CompactStart - (fixedBits + 7) / 8) * 8;
                 }
                 else if (l.Variable)
                 {

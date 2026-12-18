@@ -130,6 +130,19 @@ namespace K13A.TNMC
             return bytes;
         }
 
+        internal int Predict(byte[] data, int start, byte[] packet, int p, byte[] predicted)
+        {
+            if (!Project(data, start)) return 0;
+            _model.EncodeLayer.Run(_features, _latent);
+            for (int i = 0; i < _model.LatentSize; i++)
+                if (!(Math.Abs(_latent[i]) < float.PositiveInfinity)) return 0;
+            int bytes = _model.LatentBytes;
+            AdaptiveLatent.Encode(packet, p, bytes, _model.Widths, _latent, true,
+                _model.IsLinear ? _model.Importance : null);
+            bytes = CompactScales.Pack(packet, p, bytes, (_model.LatentSize + 15) / 16);
+            return Decode(packet, p, p + bytes, predicted, 0, true) ? bytes : 0;
+        }
+
         private int EncodeRotations(ReadOnlySpan<Quaternion> joints, byte[] packet, int p, int slots)
         {
             if (_model.IsLinear)

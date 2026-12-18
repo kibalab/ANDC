@@ -44,3 +44,23 @@ SZ3/ZFP are offline comparisons only, not package dependencies.
 Decision: require a verified replacement for every outlier, with packed
 and raw escapes for unseen poses. Report hard budget failures separately
 from average size. Do not reuse the v1 correction cap as an error guarantee.
+
+## Phase 1: bounded decode and escapes
+
+Use BoundedPose with the original Linear128 weights. The separate compact/2
+fingerprint and explicit control byte distinguish this from compact/1.
+Re-decode the encoded latent, correct every failing joint, and check its
+actual result with a 0.00025 degree margin. Fall back to smallest-three or
+raw if necessary. No budget may weaken the requested bound. The Windows
+Player tested truncation, CRC, invalid control after CRC resealing, invalid
+inputs, shifted buffers, schema mismatch and atomicity (phase1checks).
+
+| Input | Mean / P95 / max B | Mean / peak degrees | Median us, write/read |
+| --- | ---: | ---: | ---: |
+| Holdout | 133.84 / 167 / 211 | .08442 / .24975 | 49.3 / 16.7 |
+| Challenge | 128.86 / 155 / 183 | .0764 / .24974 | 48.1 / 16.4 |
+| Finger stress | 256 / 256 / 256 | .04133 / .06935 | 71.5 / 4.9 |
+
+Zero violations across 9,047 frames. 2,614 holdout frames exceed 128 B.
+Decision: keep verification, reduce the 4 B per correction before trying
+other model widths. These CPU numbers are not a GPU guarantee.
