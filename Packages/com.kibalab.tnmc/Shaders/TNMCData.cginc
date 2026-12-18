@@ -208,27 +208,35 @@ bool TNMCNeural(TNMCFieldView f, uint element, out uint4 result)
     float4 z0 = axes == 3 ? _TNMCSchema.Load(int3(0, row + 2, 0)) : 0;
     float3 values = float3(x.x, y.x, z0.x);
     float4 rest = float4(x.y, y.y, z0.y, x.z);
+    uint scales = (groups + 3) / 4;
+    uint scaleBits = f.saved == 0 ? 8 : 8 * (scales - f.saved - 1) / scales;
+    uint scaleBase = f.saved == 0 ? 0 : TNMCBits(f.origin, f.bit, 8);
+    uint scaleStart = f.bit + (f.saved == 0 ? 0 : 8);
+    float step = 0;
     [loop] for (uint g = 0; g < groups; g++)
     {
         uint2 layout = (uint2)_TNMCSchema.Load(int3(1 + g, f.network, 0)).xy;
-        float4 z;
-        [unroll] for (uint k = 0; k < 4; k++)
-            z[k] = TNMCBits(f.origin, f.bit + layout.x - 8 * f.saved + k * layout.y, layout.y);
-        float scale = TNMCBits(f.origin, f.bit + 8 * (g / 4), 8);
-        if (f.saved != 0)
+        if ((g & 3u) == 0)
         {
-            uint count = (groups + 3) / 4;
-            uint bits = 8 * (count - f.saved - 1) / count;
-            scale = TNMCBits(f.origin, f.bit, 8) + TNMCBits(f.origin, f.bit + 8 + bits * (g / 4), bits);
+            uint scale = scaleBase + TNMCBits(f.origin, scaleStart + (g / 4) * scaleBits, scaleBits);
+            if (scale == 0 || scale > 255) return false;
+            step = exp2(((float)scale - 192) * 0.125);
         }
-        if (scale == 0 || scale > 255) return false;
-        z = (z - 0.5 * ((1u << layout.y) - 1u)) * exp2((scale - 192) * 0.125);
+        uint bit = f.bit + layout.x - 8 * f.saved;
+        uint mask = (1u << layout.y) - 1;
+        uint low = TNMCBits(f.origin, bit, min(32u, layout.y * 4));
+        uint high = low >> (layout.y * 2);
+        [branch] if (layout.y > 8)
+            high = TNMCBits(f.origin, bit + layout.y * 2, layout.y * 2);
+        uint4 codes = uint4(low, low >> layout.y, high, high >> layout.y) & mask;
+        float4 z = ((float4)codes - 0.5 * mask) * step;
         [unroll] for (uint a = 0; a < 3; a++)
         {
             if (a < axes)
             {
                 values[a] += dot(z, _TNMCSchema.Load(int3(1 + g, row + a, 0)));
-                values[a] += dot(z * z, _TNMCSchema.Load(int3(1 + groups + g, row + a, 0)));
+                [branch] if (x.w == 0)
+                    values[a] += dot(z * z, _TNMCSchema.Load(int3(1 + groups + g, row + a, 0)));
             }
         }
     }

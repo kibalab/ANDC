@@ -75,7 +75,7 @@ namespace K13A.TNMC
             {
                 int at = (++row) * width;
                 var q = model.Rotations ? model.Reference[j / 3] : Quaternion.identity;
-                pixels[at] = new Color(weights[p++], q[j % 3], q.w, 0);
+                pixels[at] = new Color(weights[p++], q[j % 3], q.w, model.IsLinear ? 1 : 0);
                 for (int g = 1; g <= 2 * groups; g++, p += 4)
                     pixels[at + g] = new Color(weights[p], weights[p + 1], weights[p + 2], weights[p + 3]);
             }
