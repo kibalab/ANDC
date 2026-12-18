@@ -121,7 +121,7 @@ namespace K13A.TNMC
                 }
             }
             Reconstruct();
-            if (adaptive && !ApplyCorrections(packet)) return false;
+            if (adaptive && !RotationCorrections.Apply(_decoded, packet, _model.BasePacketSize, packet[3])) return false;
             Array.Copy(_decoded, rotations, rotations.Length);
             hipsPosition = position;
             hipsRotation = root.normalized;
@@ -161,57 +161,9 @@ namespace K13A.TNMC
         {
             if (_model.MaxCorrections == 0 || CorrectionThresholdDegrees >= 180) return 0;
             Reconstruct();
-            float limit = Mathf.Sin(Mathf.Max(0, CorrectionThresholdDegrees) * Mathf.Deg2Rad * 0.5f);
-            for (int i = 0; i < rotations.Length; i++)
-            {
-                Quaternion delta = Quaternion.Inverse(_decoded[i]) * rotations[i].normalized;
-                _errors[i] = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
-            }
-            int count = 0;
-            while (count < _model.MaxCorrections)
-            {
-                int joint = -1;
-                float largest = limit * limit;
-                for (int i = 0; i < _errors.Length; i++)
-                {
-                    if (_errors[i] <= largest) continue;
-                    joint = i;
-                    largest = _errors[i];
-                }
-                if (joint < 0) break;
-                _errors[joint] = 0;
-                Vector3 v = Project(Quaternion.Inverse(_decoded[joint]) * rotations[joint].normalized);
-                float peak = Mathf.Max(Mathf.Abs(v.x), Mathf.Max(Mathf.Abs(v.y), Mathf.Abs(v.z)));
-                int band = 0;
-                while (band < 3 && peak > Range(band)) band++;
-                float scale = 127f / Range(band);
-                if (peak * scale <= 0.5f) continue;
-                int offset = _model.BasePacketSize + count * 4;
-                packet[offset] = (byte)(joint | (band << 6));
-                for (int j = 0; j < 3; j++)
-                    packet[offset + 1 + j] = (byte)(128 + Mathf.Clamp(Mathf.RoundToInt(v[j] * scale), -127, 127));
-                count++;
-            }
-            return count;
+            return RotationCorrections.Write(rotations, _decoded, _errors, packet,
+                _model.BasePacketSize, _model.MaxCorrections, CorrectionThresholdDegrees);
         }
-
-        private bool ApplyCorrections(byte[] packet)
-        {
-            ulong seen = 0;
-            for (int i = 0; i < packet[3]; i++)
-            {
-                int offset = _model.BasePacketSize + 4 * i;
-                int joint = packet[offset] & 63;
-                if (joint >= _decoded.Length || (seen & (1UL << joint)) != 0) return false;
-                seen |= 1UL << joint;
-                if (packet[offset + 1] == 0 || packet[offset + 2] == 0 || packet[offset + 3] == 0) return false;
-                var v = new Vector3(packet[offset + 1] - 128, packet[offset + 2] - 128, packet[offset + 3] - 128);
-                _decoded[joint] *= Unproject(v * (Range(packet[offset] >> 6) / 127f));
-            }
-            return true;
-        }
-
-        private static float Range(int band) => band == 0 ? 1f / 64 : band == 1 ? 1f / 8 : band == 2 ? 0.5f : 4f;
 
         internal static Vector3 Project(Quaternion q)
         {
@@ -243,7 +195,7 @@ namespace K13A.TNMC
             return norm > 1e-10f && norm < float.PositiveInfinity;
         }
 
-        private static bool Finite(Vector3 p) =>
+        internal static bool Finite(Vector3 p) =>
             Mathf.Abs(p.x) < float.PositiveInfinity && Mathf.Abs(p.y) < float.PositiveInfinity &&
             Mathf.Abs(p.z) < float.PositiveInfinity;
 

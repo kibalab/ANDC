@@ -46,7 +46,7 @@ namespace K13A.TNMC
                     pixels[row + cap] = new Color(bit, bits, size, step);
                     if (!l.Variable) bit += size;
                 }
-                pixels[cap] = new Color((bit + 7) / 8, 0, 0, 0);
+                pixels[cap] = new Color((bit + 7) / 8, schema.IsCompact ? 1 : 0, schema.MaxCorrections, 0);
             }
             var texture = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
             {

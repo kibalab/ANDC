@@ -6,9 +6,12 @@ namespace K13A.TNMC
     public sealed class TNMCProfile : ScriptableObject
     {
         [SerializeField] private DecoderTarget target = DecoderTarget.Portable;
+        [SerializeField] private bool compact;
+        [SerializeField, Range(0, 8)] private int corrections;
         [SerializeField] private TNMCField[] fields = { new TNMCField("value", FieldType.Float32) };
 
         public DecoderTarget Target => target;
-        public TNMCSchema CreateSchema() => new TNMCSchema(target, fields);
+        public TNMCSchema CreateSchema() => compact && target != DecoderTarget.Portable
+            ? TNMCSchema.Compact(target, corrections, fields) : new TNMCSchema(target, fields);
     }
 }

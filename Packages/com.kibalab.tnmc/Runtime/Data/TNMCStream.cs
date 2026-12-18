@@ -11,12 +11,21 @@ namespace K13A.TNMC
         private readonly byte[] _packet;
         private readonly byte[] _full;
         private readonly BlockCodec _blocks;
+        private readonly VectorPredictor _compactVector;
 
         public TNMCStream(TNMCSchema schema)
         {
             _schema = schema ?? throw new ArgumentNullException(nameof(schema));
             _scratch = new TNMCFrame(schema);
             _packet = new byte[schema.MaxPacketSize];
+            if (schema.IsCompact)
+            {
+                Wire.Put32(_packet, 0, (uint)schema.Fingerprint);
+                Wire.Put32(_packet, 4, (uint)(schema.Fingerprint >> 32));
+                if (schema.Columns != 0)
+                    _compactVector = new VectorPredictor(schema.Fields[schema.Count - 1], true, schema.MaxCorrections);
+                return;
+            }
             if (schema.Adjustable) _full = new byte[schema.MaxPacketSize];
             _blocks = new BlockCodec(schema);
             Wire.Put32(_packet, 0, Magic);
@@ -31,20 +40,55 @@ namespace K13A.TNMC
         public bool TryEncode(TNMCFrame source, byte[] packet, int offset, int budget, out int written)
         {
             written = 0;
-            if (source?.Schema != _schema || packet == null || offset < 0 || budget < Overhead ||
+            if (source?.Schema != _schema || packet == null || offset < 0 || budget < _schema.MinPacketSize ||
                 offset > packet.Length - budget) return false;
-            int length = Encode(source);
+            int length = _schema.IsCompact ? EncodeCompact(source) : Encode(source);
+            if (length == 0) return false;
             if (length > budget)
             {
-                if (!_schema.Adjustable) return false;
+                if (_schema.IsCompact || !_schema.Adjustable) return false;
                 Buffer.BlockCopy(_packet, 0, _full, 0, length);
                 length = FitBudget(source, budget);
                 if (length == 0) return false;
             }
-            Wire.Put16(_packet, 12, length);
+            if (!_schema.IsCompact) Wire.Put16(_packet, 12, length);
             Wire.Put32(_packet, length - 4, Wire.Crc(_packet, 0, length - 4));
             Buffer.BlockCopy(_packet, 0, packet, offset, length);
             written = length;
+            return true;
+        }
+
+        private int EncodeCompact(TNMCFrame source)
+        {
+            for (int i = 0; i < _schema.Count; i++)
+                if (source.Lengths[i] != _schema.Fields[i].Size) return 0;
+            if (!EncodeFixed(source, 8, 24, false)) return 0;
+            int p = _schema.CompactBody;
+            if (_compactVector == null) return p + 4;
+            int start = _schema.Fields[_schema.Count - 1].Offset;
+            int bytes = _compactVector.Encode(source.Data, start, _packet, p, _packet.Length - p - 4, true);
+            return bytes == 0 ? 0 : p + bytes + 4;
+        }
+
+        private bool DecodeCompact(byte[] packet, int offset, int length)
+        {
+            if (Wire.U32(packet, offset) != (uint)_schema.Fingerprint ||
+                Wire.U32(packet, offset + 4) != (uint)(_schema.Fingerprint >> 32)) return false;
+            int end = offset + length - 4;
+            if (Wire.Crc(packet, offset, end) != Wire.U32(packet, end)) return false;
+            int bit = (offset + 8) * 8;
+            for (int i = 0; i < _schema.Count; i++)
+            {
+                ref readonly var l = ref _schema.Fields[i];
+                if (l.Variable)
+                {
+                    if (!_compactVector.Decode(packet, offset + _schema.CompactBody, end, _scratch.Data, l.Offset, true))
+                        return false;
+                }
+                else if (!Quantization.Decode(l, l.Bits, packet, ref bit, _scratch.Data, l.Offset, l.Size))
+                    return false;
+                _scratch.Lengths[i] = l.Size;
+            }
             return true;
         }
 
@@ -184,9 +228,15 @@ namespace K13A.TNMC
 
         public bool TryDecode(byte[] packet, int offset, int length, TNMCFrame destination)
         {
-            if (destination?.Schema != _schema || packet == null || offset < 0 || length < Overhead ||
+            if (destination?.Schema != _schema || packet == null || offset < 0 || length < _schema.MinPacketSize ||
                 length > _schema.MaxPacketSize || offset > packet.Length - length || offset > int.MaxValue / 8 - length)
                 return false;
+            if (_schema.IsCompact)
+            {
+                if (!DecodeCompact(packet, offset, length)) return false;
+                destination.SwapWith(_scratch);
+                return true;
+            }
             int end = offset + length - 4;
             if (Wire.U32(packet, offset) != Magic || Wire.U16(packet, offset + 12) != length ||
                 packet[offset + 15] + 1 != _schema.Count ||

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace K13A.TNMC
@@ -10,14 +11,28 @@ namespace K13A.TNMC
         private readonly float[] _latent;
         private readonly Layout _layout;
         private readonly int _record;
+        private readonly Quaternion[] _predicted;
+        private readonly float[] _errors;
+        private readonly byte[] _alternative;
+        private readonly float[] _original;
+        private readonly byte[] _unpacked;
 
-        internal VectorPredictor(in Layout layout)
+        internal VectorPredictor(in Layout layout, bool compact = false, int slots = 0)
         {
             _layout = layout;
             _model = layout.Field.model;
             _features = new float[_model.Features];
             _latent = new float[2 * _model.LatentSize];
             _record = 2 + (_model.Rotations ? (layout.ScalarBits(24) + 7) / 8 : 4);
+            if (!compact) return;
+            _unpacked = new byte[_model.LatentBytes];
+            if (_model.Rotations)
+            {
+                _alternative = new byte[_model.LatentBytes + 4 * slots];
+                _original = new float[_model.LatentSize];
+                _predicted = new Quaternion[_model.Reference.Length];
+                _errors = new float[_predicted.Length];
+            }
         }
 
         private static Quaternion Read(byte[] data, int p) => new Quaternion(
@@ -61,13 +76,29 @@ namespace K13A.TNMC
             return true;
         }
 
-        internal int Encode(byte[] data, int start, byte[] packet, int p, int limit)
+        internal int Encode(byte[] data, int start, byte[] packet, int p, int limit, bool compact = false)
         {
             int bytes = _model.LatentBytes;
             if (bytes > limit || !Project(data, start)) return 0;
             TNMCCodec.Dense(_features, _model.Encoder, _latent, _model.LatentSize);
             for (int i = 0; i < _model.LatentSize; i++)
                 if (!(Math.Abs(_latent[i]) < float.PositiveInfinity)) return 0;
+            if (compact)
+            {
+                int slots = (limit - bytes) / 4;
+                if (_model.Rotations)
+                {
+                    var joints = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(start, _model.InputBytes));
+                    bytes = EncodeRotations(joints, packet, p, slots);
+                    if (bytes == 0) return 0;
+                }
+                else
+                {
+                    AdaptiveLatent.Encode(packet, p, bytes, _model.Widths, _latent, true);
+                    if (!Reconstruct()) return 0;
+                }
+                return CompactScales.Pack(packet, p, bytes, (_model.LatentSize + 15) / 16);
+            }
             AdaptiveLatent.Encode(packet, p, bytes, _model.Widths, _latent);
             if (!Reconstruct()) return 0;
             bool rotations = _model.Rotations;
@@ -96,13 +127,52 @@ namespace K13A.TNMC
             return bytes;
         }
 
-        internal bool Decode(byte[] packet, int p, int end, byte[] data, int start)
+        private int EncodeRotations(ReadOnlySpan<Quaternion> joints, byte[] packet, int p, int slots)
         {
+            Array.Copy(_latent, _original, _original.Length);
+            int bytes = Candidate(joints, packet, p, slots, false, out float peak, out float sum);
+            Array.Copy(_original, _latent, _original.Length);
+            int refined = Candidate(joints, _alternative, 0, slots, true, out float nextPeak, out float nextSum);
+            if (refined == 0 || (bytes > 0 && (refined > bytes || nextPeak > peak || nextSum > sum)))
+                return bytes;
+            Buffer.BlockCopy(_alternative, 0, packet, p, refined);
+            return refined;
+        }
+
+        private int Candidate(ReadOnlySpan<Quaternion> joints, byte[] packet, int p, int slots, bool refine,
+            out float peak, out float sum)
+        {
+            peak = sum = 0;
+            int bytes = _model.LatentBytes;
+            AdaptiveLatent.Encode(packet, p, bytes, _model.Widths, _latent, refine);
+            if (!Reconstruct()) return 0;
+            for (int i = 0; i < _predicted.Length; i++) _predicted[i] = Rotation(i);
+            int count = slots == 0 ? 0 : RotationCorrections.Write(joints, _predicted, _errors, packet,
+                p + bytes, slots, _layout.Field.tolerance);
+            if (!RotationCorrections.Apply(_predicted, packet, p + bytes, count)) return 0;
+            for (int i = 0; i < joints.Length; i++)
+            {
+                var q = Quaternion.Inverse(joints[i]) * _predicted[i];
+                float angle = Mathf.Atan2(Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z), Mathf.Abs(q.w));
+                peak = Mathf.Max(peak, angle);
+                sum += angle;
+            }
+            return bytes + 4 * count;
+        }
+
+        internal bool Decode(byte[] packet, int p, int end, byte[] data, int start, bool compact = false)
+        {
+            int saved = compact ? (_model.LatentBytes - (end - p)) & 3 : 0;
+            int bytes = _model.LatentBytes - saved;
             int stride = _model.Rotations ? 16 : 4;
             int count = _model.InputBytes / stride;
-            int tail = end - p - _model.LatentBytes;
-            if (tail < 0 || tail % _record != 0 || tail / _record > count ||
-                !AdaptiveLatent.TryDecode(packet, p, _model.Widths, _latent) || !Reconstruct()) return false;
+            int tail = end - p - bytes;
+            int record = compact ? 4 : _record;
+            if (tail < 0 || tail % record != 0 || tail / record > count) return false;
+            if (saved > 0 && !CompactScales.Unpack(packet, p, saved, (_model.LatentSize + 15) / 16, _unpacked))
+                return false;
+            if (!AdaptiveLatent.TryDecode(saved == 0 ? packet : _unpacked, saved == 0 ? p : 0,
+                _model.Widths, _latent) || !Reconstruct()) return false;
             if (!_model.Rotations) Buffer.BlockCopy(_features, 0, data, start, _model.InputBytes);
             else
             {
@@ -116,6 +186,12 @@ namespace K13A.TNMC
                     Wire.PutFloat(data, at + 8, q.z);
                     Wire.PutFloat(data, at + 12, q.w);
                 }
+            }
+            if (compact)
+            {
+                if (tail == 0) return true;
+                var joints = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(start, _model.InputBytes));
+                return _model.Rotations && RotationCorrections.Apply(joints, packet, end - tail, tail / 4);
             }
             int last = -1;
             for (p += _model.LatentBytes; p < end; p += _record)

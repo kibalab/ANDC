@@ -11,6 +11,13 @@ namespace K13A.TNMC.Editor
         {
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("target"), new GUIContent("Decoder Target"));
+            if (serializedObject.FindProperty("target").intValue != (int)DecoderTarget.Portable)
+            {
+                var compact = serializedObject.FindProperty("compact");
+                EditorGUILayout.PropertyField(compact, new GUIContent("Compact Layout"));
+                if (compact.boolValue)
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("corrections"), new GUIContent("Correction Slots"));
+            }
             var fields = serializedObject.FindProperty("fields");
             EditorGUILayout.PropertyField(fields, true);
             serializedObject.ApplyModifiedProperties();
@@ -83,6 +90,15 @@ namespace K13A.TNMC.Editor
             if (floats) Row("policy", "Compression");
             else if (draw) policy.intValue = 0;
             var mode = (CompressionPolicy)policy.intValue;
+            bool neural = field.serializedObject.FindProperty("target").intValue != (int)DecoderTarget.Portable;
+            bool compact = neural && field.serializedObject.FindProperty("compact").boolValue;
+            if (compact && variable && floats && mode == CompressionPolicy.FixedBudget)
+            {
+                Row("model", "Vector Model");
+                if (type == FieldType.QuaternionArray && field.serializedObject.FindProperty("corrections").intValue > 0)
+                    Row("tolerance", "Correction Threshold (degrees)");
+                return n;
+            }
             if (floats && mode != CompressionPolicy.Lossless)
             {
                 bool angle = type == FieldType.Quaternion || type == FieldType.QuaternionArray;
@@ -94,8 +110,7 @@ namespace K13A.TNMC.Editor
                 if (mode == CompressionPolicy.FixedBudget) Row("bits", "Max Bits / Component");
                 else Row("tolerance", angle ? "Max Error (degrees)" : "Max Error / Component");
             }
-            if (floats && variable && mode == CompressionPolicy.ErrorBounded &&
-                field.serializedObject.FindProperty("target").intValue != (int)DecoderTarget.Portable)
+            if (floats && variable && mode == CompressionPolicy.ErrorBounded && neural && !compact)
                 Row("model", "Vector Model");
             else if (draw) field.FindPropertyRelative("model").objectReferenceValue = null;
             return n;

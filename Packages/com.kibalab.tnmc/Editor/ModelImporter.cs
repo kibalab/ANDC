@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace K13A.TNMC.Editor
 {
-    [ScriptedImporter(2, "tnmc")]
+    [ScriptedImporter(3, "tnmc")]
     internal sealed class ModelImporter : ScriptedImporter
     {
         public override void OnImportAsset(AssetImportContext ctx)
@@ -67,6 +67,11 @@ namespace K13A.TNMC.Editor
             model.Initialize(ids, prefix, reference, encoder, decoder, widths, slots, baseBytes, texture);
             ctx.AddObjectToAsset("model", model);
             ctx.AddObjectToAsset("weights", texture);
+            if (adaptive)
+            {
+                model.VectorModel.name = Path.GetFileNameWithoutExtension(ctx.assetPath) + " Vector";
+                ctx.AddObjectToAsset("vector", model.VectorModel);
+            }
             ctx.SetMainObject(model);
         }
 
