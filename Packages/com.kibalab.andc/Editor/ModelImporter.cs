@@ -22,16 +22,17 @@ namespace K13A.ANDC.Editor
             }
             if (magic != "AND1" && magic != "AND2") throw new InvalidDataException("Expected AND1, AND2 or ANDV.");
             bool adaptive = magic == "AND2";
-            int n = reader.ReadInt32();
-            int k = reader.ReadInt32();
-            if (n < 1 || n > 54 || k < 4 || k > 128 || k % 4 != 0 || k > 3 * n || (!adaptive && k == 3 * n))
+            int jointCount = reader.ReadInt32();
+            int latentSize = reader.ReadInt32();
+            if (jointCount < 1 || jointCount > 54 || latentSize < 4 || latentSize > 128 ||
+                latentSize % 4 != 0 || latentSize > 3 * jointCount || (!adaptive && latentSize == 3 * jointCount))
                 throw new InvalidDataException("Invalid ANDC dimensions.");
-            int encodeLength = k * (3 * n + 1);
-            int decodeLength = 3 * n * (2 * k + 1);
-            int layoutBytes = adaptive ? 1 + k / 4 : 0;
-            if (file.Length != 12 + n + layoutBytes + 4 * (4 * n + encodeLength + decodeLength))
+            int encodeLength = latentSize * (3 * jointCount + 1);
+            int decodeLength = 3 * jointCount * (2 * latentSize + 1);
+            int layoutBytes = adaptive ? 1 + latentSize / 4 : 0;
+            if (file.Length != 12 + jointCount + layoutBytes + 4 * (4 * jointCount + encodeLength + decodeLength))
                 throw new InvalidDataException("Incorrect ANDC file length.");
-            byte[] ids = reader.ReadBytes(n);
+            byte[] ids = reader.ReadBytes(jointCount);
             int last = 0;
             foreach (byte id in ids)
             {
@@ -40,19 +41,20 @@ namespace K13A.ANDC.Editor
                 last = id;
             }
             int slots = adaptive ? reader.ReadByte() : 0;
-            if (slots > 8 || slots > n) throw new InvalidDataException("Invalid correction count.");
-            byte[] widths = adaptive ? reader.ReadBytes(k / 4) : Array.Empty<byte>();
-            int dataBits = 8 * ((k + 15) / 16);
+            if (slots > 8 || slots > jointCount) throw new InvalidDataException("Invalid correction count.");
+            byte[] widths = adaptive ? reader.ReadBytes(latentSize / 4) : Array.Empty<byte>();
+            int dataBits = 8 * ((latentSize + 15) / 16);
             foreach (byte bits in widths)
             {
                 if (bits < 2 || bits > 12) throw new InvalidDataException("Invalid latent bit width.");
                 dataBits += 4 * bits;
             }
-            int baseBytes = ANDCCodec.PrefixSize + (adaptive ? 4 * ((dataBits + 31) / 32) : k);
-            var reference = new Quaternion[n];
-            for (int i = 0; i < n; i++)
+            int baseBytes = ANDCCodec.PrefixSize + (adaptive ? 4 * ((dataBits + 31) / 32) : latentSize);
+            var reference = new Quaternion[jointCount];
+            for (int i = 0; i < jointCount; i++)
             {
-                var q = new Quaternion(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                var q = new Quaternion(reader.ReadSingle(), reader.ReadSingle(),
+                    reader.ReadSingle(), reader.ReadSingle());
                 if (!(Mathf.Abs(Quaternion.Dot(q, q) - 1) < 0.001f))
                     throw new InvalidDataException("Invalid reference rotation.");
                 reference[i] = q.normalized;
@@ -65,7 +67,7 @@ namespace K13A.ANDC.Editor
             prefix[0] = (byte)'A';
             prefix[1] = (byte)'N';
             prefix[2] = adaptive ? (byte)2 : (byte)1;
-            prefix[3] = (byte)k;
+            prefix[3] = (byte)latentSize;
             Array.Copy(hash.ComputeHash(file), 0, prefix, 4, 8);
 
             Texture2D texture = PackDecoder(ids, prefix, reference, decoder, widths, slots, baseBytes);

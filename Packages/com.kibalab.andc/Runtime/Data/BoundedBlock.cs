@@ -27,8 +27,8 @@ namespace K13A.ANDC
             ref readonly var layout = ref schema.Fields[schema.Count - 1];
             _layout = layout;
             _profiles = schema.Profiles;
-            _predictor = new VectorPredictor(layout, true, 0, _profiles?[3].Size ?? 0);
-            _packedBytes = (layout.ScalarBits(24) * layout.Field.capacity + 7) / 8;
+            _predictor = new VectorPredictor(layout, true, 0, _profiles?[(int)PoseSearch.Fine].Size ?? 0);
+            _packedBytes = (layout.ScalarBits(Wire.MaxPrecision) * layout.Field.capacity + 7) / 8;
             _latentBytes = layout.Field.model.LatentBytes;
             _rotation = layout.Scalar == FieldType.Quaternion;
             if (!_rotation) return;
@@ -38,11 +38,11 @@ namespace K13A.ANDC
             _residual = new PoseResidual(layout.Field.capacity, layout.Field.tolerance);
         }
 
-        internal static bool Valid(in Layout l, byte[] data)
+        internal static bool Valid(in Layout layout, byte[] data)
         {
-            if (l.Scalar < FieldType.Float32 || l.Scalar > FieldType.Quaternion) return true;
-            var bytes = data.AsSpan(l.Offset, l.Size);
-            if (l.Scalar == FieldType.Quaternion)
+            if (layout.Scalar < FieldType.Float32 || layout.Scalar > FieldType.Quaternion) return true;
+            var bytes = data.AsSpan(layout.Offset, layout.Size);
+            if (layout.Scalar == FieldType.Quaternion)
             {
                 foreach (var q in MemoryMarshal.Cast<byte, Quaternion>(bytes))
                     if (!(Math.Abs(Quaternion.Dot(q, q) - 1) < .0001f)) return false;
@@ -55,36 +55,36 @@ namespace K13A.ANDC
             return true;
         }
 
-        internal bool WriteRaw(byte[] data, byte[] packet, int p, bool frame)
+        internal bool WriteRaw(byte[] data, byte[] packet, int offset, bool frame)
         {
             if (!Valid(_layout, data)) return false;
             packet[8] = frame ? RawFrame : Raw;
-            Buffer.BlockCopy(data, _layout.Offset, packet, p, _layout.Size);
+            Buffer.BlockCopy(data, _layout.Offset, packet, offset, _layout.Size);
             return true;
         }
 
-        internal int Encode(byte[] data, byte[] packet, int p, int budget, PoseSearch search)
+        internal int Encode(byte[] data, byte[] packet, int offset, int budget, PoseSearch search)
         {
             packet[8] = 0;
-            int n = 0;
-            if (_rotation) n = EncodePose(data, packet, p, budget, search);
+            int predictedBytes = 0;
+            if (_rotation) predictedBytes = EncodePose(data, packet, offset, budget, search);
             else if (_latentBytes <= _layout.Size)
-                n = _predictor.Encode(data, _layout.Offset, packet, p, _layout.Size);
-            if (n > 0 && n <= _packedBytes) return n;
+                predictedBytes = _predictor.Encode(data, _layout.Offset, packet, offset, _layout.Size);
+            if (predictedBytes > 0 && predictedBytes <= _packedBytes) return predictedBytes;
             if (!Valid(_layout, data)) return 0;
-            int bit = p * 8;
+            int bit = offset * 8;
             if (_layout.Bits != 32 && Quantization.Encode(_layout, _layout.Bits, data, _layout.Offset,
                 _layout.Size, packet, ref bit))
             {
                 packet[8] = Packed;
                 return _packedBytes;
             }
-            if (n > 0 && !_rotation)
+            if (predictedBytes > 0 && !_rotation)
             {
                 packet[8] = 0;
-                return _predictor.Encode(data, _layout.Offset, packet, p, _layout.Size);
+                return _predictor.Encode(data, _layout.Offset, packet, offset, _layout.Size);
             }
-            return WriteRaw(data, packet, p, false) ? _layout.Size : 0;
+            return WriteRaw(data, packet, offset, false) ? _layout.Size : 0;
         }
 
         private PoseSearch Select()
@@ -112,15 +112,16 @@ namespace K13A.ANDC
             return relative < .36f ? PoseSearch.Compact : PoseSearch.Standard;
         }
 
-        private int EncodePose(byte[] data, byte[] packet, int p, int budget, PoseSearch search)
+        private int EncodePose(byte[] data, byte[] packet, int offset, int budget, PoseSearch search)
         {
             if (!_predictor.ProjectPose(data, _layout.Offset, _input)) return 0;
             if (search == PoseSearch.Adaptive) search = Select();
-            if ((uint)search > (uint)PoseSearch.Smallest) return 0;
+            bool searchAll = search == PoseSearch.FitBudget || search == PoseSearch.Smallest;
+            if (!searchAll && (uint)search >= _profiles.Length) return 0;
             var input = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
             var decoded = MemoryMarshal.Cast<byte, Quaternion>(_preview.AsSpan());
-            int first = (int)search < 4 ? (int)search : 0;
-            int end = (int)search < 4 ? first + 1 : 4;
+            int first = searchAll ? 0 : (int)search;
+            int end = searchAll ? _profiles.Length : first + 1;
             int best = _packedBytes + 1;
             for (int i = first; i < end; i++)
             {
@@ -133,33 +134,34 @@ namespace K13A.ANDC
                 if (tail < 0) continue;
                 best = bytes + tail;
                 packet[8] = (byte)((i << 5) | mode | (profile.Size - bytes));
-                Buffer.BlockCopy(_candidate, 0, packet, p, best);
+                Buffer.BlockCopy(_candidate, 0, packet, offset, best);
                 if (search == PoseSearch.FitBudget && best <= budget) break;
             }
             return best <= _packedBytes ? best : 0;
         }
 
-        internal bool Decode(byte[] packet, byte control, int p, int end, byte[] data)
+        internal bool Decode(byte[] packet, byte control, int offset, int end, byte[] data)
         {
             if (control == RawFrame || control == Raw)
             {
-                if (end - p != _layout.Size) return false;
-                Buffer.BlockCopy(packet, p, data, _layout.Offset, _layout.Size);
+                if (end - offset != _layout.Size) return false;
+                Buffer.BlockCopy(packet, offset, data, _layout.Offset, _layout.Size);
                 return Valid(_layout, data);
             }
             if (control == Packed)
             {
-                int bit = p * 8;
-                return _layout.Bits != 32 && end - p == _packedBytes && Quantization.Decode(_layout,
+                int bit = offset * 8;
+                return _layout.Bits != 32 && end - offset == _packedBytes && Quantization.Decode(_layout,
                     _layout.Bits, packet, ref bit, data, _layout.Offset, _layout.Size) && Valid(_layout, data);
             }
             if (!_rotation)
-                return control == 0 && _predictor.Decode(packet, p, end, data, _layout.Offset) && Valid(_layout, data);
+                return control == 0 && _predictor.Decode(packet, offset, end, data, _layout.Offset)
+                    && Valid(_layout, data);
             if ((control & 0x90) != 0) return false;
             var profile = _profiles[control >> 5];
-            int start = p + profile.Size - (control & 3);
-            if (start <= p || start > end ||
-                !_predictor.Decode(packet, p, start, data, _layout.Offset, true, profile)) return false;
+            int start = offset + profile.Size - (control & 3);
+            if (start <= offset || start > end ||
+                !_predictor.Decode(packet, offset, start, data, _layout.Offset, true, profile)) return false;
             var joints = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
             return _residual.Read(joints, packet, start, end, control & 12);
         }

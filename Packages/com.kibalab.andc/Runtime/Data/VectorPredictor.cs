@@ -39,13 +39,14 @@ namespace K13A.ANDC
             }
         }
 
-        private static Quaternion Read(byte[] data, int p) => new Quaternion(
-            Wire.Float(data, p), Wire.Float(data, p + 4), Wire.Float(data, p + 8), Wire.Float(data, p + 12));
+        private static Quaternion Read(byte[] data, int cursor) => new Quaternion(
+            Wire.Float(data, cursor), Wire.Float(data, cursor + 4),
+                Wire.Float(data, cursor + 8), Wire.Float(data, cursor + 12));
 
         private Quaternion Rotation(int i)
         {
-            int p = i * 3;
-            var v = new Vector3(_features[p], _features[p + 1], _features[p + 2]);
+            int cursor = i * 3;
+            var v = new Vector3(_features[cursor], _features[cursor + 1], _features[cursor + 2]);
             return _model.Reference[i] * ANDCCodec.Unproject(v);
         }
 
@@ -81,7 +82,7 @@ namespace K13A.ANDC
             return true;
         }
 
-        internal int Encode(byte[] data, int start, byte[] packet, int p, int limit, bool compact = false)
+        internal int Encode(byte[] data, int start, byte[] packet, int cursor, int limit, bool compact = false)
         {
             int bytes = _model.LatentBytes;
             if (bytes > limit || !Project(data, start)) return 0;
@@ -94,17 +95,17 @@ namespace K13A.ANDC
                 if (_model.Rotations)
                 {
                     var joints = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(start, _model.InputBytes));
-                    bytes = EncodeRotations(joints, packet, p, slots);
+                    bytes = EncodeRotations(joints, packet, cursor, slots);
                     if (bytes == 0) return 0;
                 }
                 else
                 {
-                    AdaptiveLatent.Encode(packet, p, bytes, _model.Widths, _latent, true);
+                    AdaptiveLatent.Encode(packet, cursor, bytes, _model.Widths, _latent, true);
                     if (!Reconstruct()) return 0;
                 }
-                return CompactScales.Pack(packet, p, bytes, (_model.LatentSize + 15) / 16);
+                return CompactScales.Pack(packet, cursor, bytes, (_model.LatentSize + 15) / 16);
             }
-            AdaptiveLatent.Encode(packet, p, bytes, _model.Widths, _latent);
+            AdaptiveLatent.Encode(packet, cursor, bytes, _model.Widths, _latent);
             if (!Reconstruct()) return 0;
             bool rotations = _model.Rotations;
             int stride = rotations ? 16 : 4;
@@ -124,13 +125,13 @@ namespace K13A.ANDC
                     if (Math.Abs((double)_features[i] - value) <= _layout.MaxComponentError(value)) continue;
                 }
                 if (bytes + _record > limit) return 0;
-                Wire.Put16(packet, p + bytes, i);
+                Wire.Put16(packet, cursor + bytes, i);
                 if (rotations && _layout.Bits != 32)
                 {
-                    int bit = (p + bytes + 2) * 8;
+                    int bit = (cursor + bytes + 2) * 8;
                     if (!Quantization.Encode(_layout, _layout.Bits, data, offset, 16, packet, ref bit)) return 0;
                 }
-                else Buffer.BlockCopy(data, offset, packet, p + bytes + 2, stride);
+                else Buffer.BlockCopy(data, offset, packet, cursor + bytes + 2, stride);
                 bytes += _record;
             }
             return bytes;
@@ -145,33 +146,33 @@ namespace K13A.ANDC
             return true;
         }
 
-        internal int Predict(float[] input, LatentLayout layout, byte[] packet, int p, byte[] predicted)
+        internal int Predict(float[] input, LatentLayout layout, byte[] packet, int cursor, byte[] predicted)
         {
             Array.Copy(input, _latent, input.Length);
             int bytes = layout.Size;
-            AdaptiveLatent.Encode(packet, p, bytes, layout.Widths, _latent, true,
+            AdaptiveLatent.Encode(packet, cursor, bytes, layout.Widths, _latent, true,
                 _model.IsLinear ? _model.Importance : null);
-            bytes = CompactScales.Pack(packet, p, bytes, (_model.LatentSize + 15) / 16);
-            return Decode(packet, p, p + bytes, predicted, 0, true, layout) ? bytes : 0;
+            bytes = CompactScales.Pack(packet, cursor, bytes, (_model.LatentSize + 15) / 16);
+            return Decode(packet, cursor, cursor + bytes, predicted, 0, true, layout) ? bytes : 0;
         }
 
-        private int EncodeRotations(ReadOnlySpan<Quaternion> joints, byte[] packet, int p, int slots)
+        private int EncodeRotations(ReadOnlySpan<Quaternion> joints, byte[] packet, int cursor, int slots)
         {
             if (_model.IsLinear)
             {
                 int size = _model.LatentBytes;
-                AdaptiveLatent.Encode(packet, p, size, _model.Widths, _latent, true, _model.Importance);
+                AdaptiveLatent.Encode(packet, cursor, size, _model.Widths, _latent, true, _model.Importance);
                 if (slots == 0) return size;
                 if (!Reconstruct()) return 0;
-                return size + 4 * WriteCorrections(joints, packet, p + size, slots);
+                return size + 4 * WriteCorrections(joints, packet, cursor + size, slots);
             }
             Array.Copy(_latent, _original, _original.Length);
-            int bytes = Candidate(joints, packet, p, slots, false, out float peak, out float sum);
+            int bytes = Candidate(joints, packet, cursor, slots, false, out float peak, out float sum);
             Array.Copy(_original, _latent, _original.Length);
             int refined = Candidate(joints, _alternative, 0, slots, true, out float nextPeak, out float nextSum);
             if (refined == 0 || (bytes > 0 && (refined > bytes || nextPeak > peak || nextSum > sum)))
                 return bytes;
-            Buffer.BlockCopy(_alternative, 0, packet, p, refined);
+            Buffer.BlockCopy(_alternative, 0, packet, cursor, refined);
             return refined;
         }
 
@@ -182,15 +183,15 @@ namespace K13A.ANDC
                 start, slots, _layout.Field.tolerance);
         }
 
-        private int Candidate(ReadOnlySpan<Quaternion> joints, byte[] packet, int p, int slots, bool refine,
+        private int Candidate(ReadOnlySpan<Quaternion> joints, byte[] packet, int cursor, int slots, bool refine,
             out float peak, out float sum)
         {
             peak = sum = 0;
             int bytes = _model.LatentBytes;
-            AdaptiveLatent.Encode(packet, p, bytes, _model.Widths, _latent, refine);
+            AdaptiveLatent.Encode(packet, cursor, bytes, _model.Widths, _latent, refine);
             if (!Reconstruct()) return 0;
-            int count = WriteCorrections(joints, packet, p + bytes, slots);
-            if (!RotationCorrections.Apply(_predicted, packet, p + bytes, count)) return 0;
+            int count = WriteCorrections(joints, packet, cursor + bytes, slots);
+            if (!RotationCorrections.Apply(_predicted, packet, cursor + bytes, count)) return 0;
             for (int i = 0; i < joints.Length; i++)
             {
                 var q = Quaternion.Inverse(joints[i]) * _predicted[i];
@@ -201,20 +202,21 @@ namespace K13A.ANDC
             return bytes + 4 * count;
         }
 
-        internal bool Decode(byte[] packet, int p, int end, byte[] data, int start, bool compact = false,
+        internal bool Decode(byte[] packet, int cursor, int end, byte[] data, int start, bool compact = false,
             LatentLayout profile = null)
         {
             int size = profile?.Size ?? _model.LatentBytes;
-            int saved = compact ? (size - (end - p)) & 3 : 0;
+            int saved = compact ? (size - (end - cursor)) & 3 : 0;
             int bytes = size - saved;
             int stride = _model.Rotations ? 16 : 4;
             int count = _model.InputBytes / stride;
-            int tail = end - p - bytes;
+            int tail = end - cursor - bytes;
             int record = compact ? 4 : _record;
             if (tail < 0 || tail % record != 0 || tail / record > count) return false;
-            if (saved > 0 && !CompactScales.Unpack(packet, p, saved, (_model.LatentSize + 15) / 16, _unpacked, size))
+            if (saved > 0 && !CompactScales.Unpack(packet, cursor, saved,
+                (_model.LatentSize + 15) / 16, _unpacked, size))
                 return false;
-            if (!AdaptiveLatent.TryDecode(saved == 0 ? packet : _unpacked, saved == 0 ? p : 0,
+            if (!AdaptiveLatent.TryDecode(saved == 0 ? packet : _unpacked, saved == 0 ? cursor : 0,
                 profile?.Widths ?? _model.Widths, _latent) || !Reconstruct()) return false;
             if (!_model.Rotations) Buffer.BlockCopy(_features, 0, data, start, _model.InputBytes);
             else
@@ -234,17 +236,17 @@ namespace K13A.ANDC
                 return _model.Rotations && RotationCorrections.Apply(joints, packet, end - tail, tail / 4);
             }
             int last = -1;
-            for (p += _model.LatentBytes; p < end; p += _record)
+            for (cursor += _model.LatentBytes; cursor < end; cursor += _record)
             {
-                int index = Wire.U16(packet, p);
+                int index = Wire.U16(packet, cursor);
                 if (index <= last || index >= count) return false;
                 if (_model.Rotations && _layout.Bits != 32)
                 {
-                    int bit = (p + 2) * 8;
+                    int bit = (cursor + 2) * 8;
                     if (!Quantization.Decode(_layout, _layout.Bits, packet, ref bit, data, start + index * stride, 16))
                         return false;
                 }
-                else Buffer.BlockCopy(packet, p + 2, data, start + index * stride, stride);
+                else Buffer.BlockCopy(packet, cursor + 2, data, start + index * stride, stride);
                 last = index;
             }
             return true;

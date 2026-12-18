@@ -39,61 +39,64 @@ namespace K13A.ANDC
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static int U16(byte[] b, int p) => b[p] | (b[p + 1] << 8);
+        internal static int U16(byte[] buffer, int offset) => buffer[offset] | (buffer[offset + 1] << 8);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static uint U32(byte[] b, int p) =>
-            (uint)(b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24));
+        internal static uint U32(byte[] buffer, int offset) =>
+            (uint)(buffer[offset] | (buffer[offset + 1] << 8)
+                | (buffer[offset + 2] << 16) | (buffer[offset + 3] << 24));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static void Put16(byte[] b, int p, int v)
+        internal static void Put16(byte[] buffer, int offset, int value)
         {
-            b[p] = (byte)v;
-            b[p + 1] = (byte)(v >> 8);
+            buffer[offset] = (byte)value;
+            buffer[offset + 1] = (byte)(value >> 8);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static void Put32(byte[] b, int p, uint v)
+        internal static void Put32(byte[] buffer, int offset, uint value)
         {
-            b[p] = (byte)v;
-            b[p + 1] = (byte)(v >> 8);
-            b[p + 2] = (byte)(v >> 16);
-            b[p + 3] = (byte)(v >> 24);
+            buffer[offset] = (byte)value;
+            buffer[offset + 1] = (byte)(value >> 8);
+            buffer[offset + 2] = (byte)(value >> 16);
+            buffer[offset + 3] = (byte)(value >> 24);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static float Float(byte[] b, int p) => BitConverter.Int32BitsToSingle((int)U32(b, p));
+        internal static float Float(byte[] buffer, int offset) =>
+            BitConverter.Int32BitsToSingle((int)U32(buffer, offset));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static void PutFloat(byte[] b, int p, float v) => Put32(b, p, (uint)BitConverter.SingleToInt32Bits(v));
+        internal static void PutFloat(byte[] buffer, int offset, float value) =>
+            Put32(buffer, offset, (uint)BitConverter.SingleToInt32Bits(value));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static void Pack(byte[] b, ref int bit, uint v, int width)
+        internal static void Pack(byte[] buffer, ref int bit, uint value, int width)
         {
-            int p = bit >> 3;
+            int offset = bit >> 3;
             int shift = bit & 7;
-            int n = width + shift;
-            ulong data = (ulong)v << shift;
-            if (shift == 0) b[p] = (byte)data;
-            else b[p] |= (byte)data;
-            if (n > 8) b[p + 1] = (byte)(data >> 8);
-            if (n > 16) b[p + 2] = (byte)(data >> 16);
-            if (n > 24) b[p + 3] = (byte)(data >> 24);
-            if (n > 32) b[p + 4] = (byte)(data >> 32);
+            int spanBits = width + shift;
+            ulong data = (ulong)value << shift;
+            if (shift == 0) buffer[offset] = (byte)data;
+            else buffer[offset] |= (byte)data;
+            if (spanBits > 8) buffer[offset + 1] = (byte)(data >> 8);
+            if (spanBits > 16) buffer[offset + 2] = (byte)(data >> 16);
+            if (spanBits > 24) buffer[offset + 3] = (byte)(data >> 24);
+            if (spanBits > 32) buffer[offset + 4] = (byte)(data >> 32);
             bit += width;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static uint Unpack(byte[] b, ref int bit, int width)
+        internal static uint Unpack(byte[] buffer, ref int bit, int width)
         {
-            int p = bit >> 3;
+            int offset = bit >> 3;
             int shift = bit & 7;
-            int n = width + shift;
-            ulong data = b[p];
-            if (n > 8) data |= (uint)b[p + 1] << 8;
-            if (n > 16) data |= (uint)b[p + 2] << 16;
-            if (n > 24) data |= (uint)b[p + 3] << 24;
-            if (n > 32) data |= (ulong)b[p + 4] << 32;
+            int spanBits = width + shift;
+            ulong data = buffer[offset];
+            if (spanBits > 8) data |= (uint)buffer[offset + 1] << 8;
+            if (spanBits > 16) data |= (uint)buffer[offset + 2] << 16;
+            if (spanBits > 24) data |= (uint)buffer[offset + 3] << 24;
+            if (spanBits > 32) data |= (ulong)buffer[offset + 4] << 32;
             bit += width;
             return (uint)(data >> shift) & (uint.MaxValue >> (32 - width));
         }

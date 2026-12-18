@@ -37,18 +37,20 @@ namespace K13A.ANDC
             double limit = layout.Field.policy == CompressionPolicy.ErrorBounded
                 ? layout.Field.tolerance : double.PositiveInfinity;
             bool norm = layout.Field.metric == ErrorMetric.Euclidean;
-            int stride = layout.Scalar == FieldType.Quaternion ? 16 : norm ?
-                (layout.Field.type == FieldType.Float32Array ? before.Length : layout.Stride) : 4;
-            for (int p = 0; p < before.Length; p += stride)
+            int stride = sizeof(float);
+            if (layout.Scalar == FieldType.Quaternion) stride = layout.Stride;
+            else if (norm) stride = layout.Field.type == FieldType.Float32Array ? before.Length : layout.Stride;
+            for (int offset = 0; offset < before.Length; offset += stride)
             {
-                var a = before.Slice(p, stride);
-                var b = after.Slice(p, stride);
+                var a = before.Slice(offset, stride);
+                var b = after.Slice(offset, stride);
                 double error = 0;
                 if (!a.SequenceEqual(b))
                 {
                     if (layout.Scalar == FieldType.Quaternion)
                     {
-                        var delta = Quaternion.Inverse(MemoryMarshal.Read<Quaternion>(a)) * MemoryMarshal.Read<Quaternion>(b);
+                        var delta = Quaternion.Inverse(MemoryMarshal.Read<Quaternion>(a))
+                            * MemoryMarshal.Read<Quaternion>(b);
                         float sin = Mathf.Sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
                         error = 2f * Mathf.Rad2Deg * Mathf.Atan2(sin, Mathf.Abs(delta.w));
                     }
@@ -56,7 +58,8 @@ namespace K13A.ANDC
                     {
                         for (int c = 0; c < stride; c += 4)
                         {
-                            double delta = (double)MemoryMarshal.Read<float>(a.Slice(c)) - MemoryMarshal.Read<float>(b.Slice(c));
+                            double delta = (double)MemoryMarshal.Read<float>(a.Slice(c))
+                                - MemoryMarshal.Read<float>(b.Slice(c));
                             error += delta * delta;
                         }
                         error = Math.Sqrt(error);
@@ -139,29 +142,33 @@ namespace K13A.ANDC
             {
                 if (frame.Has(i) != _decoded.Has(i)) throw new InvalidOperationException("Presence mismatch.");
                 if (!frame.Has(i)) continue;
-                ref readonly var l = ref schema.Fields[i];
+                ref readonly var layout = ref schema.Fields[i];
                 int bits;
                 BlockMode mode;
-                if (l.Variable && schema.IsCompact)
+                if (layout.Variable && schema.IsCompact)
                 {
-                    mode = control == BoundedBlock.Packed ? BlockMode.Packed :
-                        control == BoundedBlock.Raw || raw ? BlockMode.Raw : BlockMode.Neural;
+                    mode = control switch
+                    {
+                        BoundedBlock.Packed => BlockMode.Packed,
+                        BoundedBlock.Raw or BoundedBlock.RawFrame => BlockMode.Raw,
+                        _ => BlockMode.Neural
+                    };
                     bits = (size - 4 - schema.CompactStart - (fixedBits + 7) / 8) * 8;
                 }
-                else if (l.Variable)
+                else if (layout.Variable)
                 {
-                    int end = Wire.U16(_buffer, directory + 2 * l.Column);
+                    int end = Wire.U16(_buffer, directory + 2 * layout.Column);
                     mode = (BlockMode)_buffer[block];
                     bits = (end - block + 2) * 8;
                     block = end;
                 }
                 else
                 {
-                    bits = raw && l.Scalar != FieldType.Bool ? l.Size * 8 : l.ScalarBits(cap);
-                    mode = bits == l.Size * 8 ? BlockMode.Raw : BlockMode.Packed;
+                    bits = raw && layout.Scalar != FieldType.Bool ? layout.Size * 8 : layout.ScalarBits(cap);
+                    mode = bits == layout.Size * 8 ? BlockMode.Raw : BlockMode.Packed;
                 }
                 source += frame.Lengths[i];
-                _fields[i].Record(l, frame.Bytes(i), _decoded.Bytes(i), mode, bits);
+                _fields[i].Record(layout, frame.Bytes(i), _decoded.Bytes(i), mode, bits);
             }
             if (source > 0)
             {

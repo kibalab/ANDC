@@ -68,6 +68,12 @@ namespace K13A.ANDC
             return ANDCCodec.Unproject(v * (Range(packet[offset] >> 6) / 127f));
         }
 
-        private static float Range(int band) => band == 0 ? 1f / 64 : band == 1 ? 1f / 8 : band == 2 ? 0.5f : 4f;
+        private static float Range(int band) => band switch
+        {
+            0 => 1f / 64,
+            1 => 1f / 8,
+            2 => 0.5f,
+            _ => 4f
+        };
     }
 }

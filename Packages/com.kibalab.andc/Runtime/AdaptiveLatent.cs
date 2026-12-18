@@ -15,7 +15,8 @@ namespace K13A.ANDC
             return steps;
         }
 
-        private static int BestScale(float[] latent, byte[] widths, int start, int end, int exponent, float[] importance)
+        private static int BestScale(float[] latent, byte[] widths, int start, int end,
+            int exponent, float[] importance)
         {
             float best = float.PositiveInfinity;
             int result = exponent;

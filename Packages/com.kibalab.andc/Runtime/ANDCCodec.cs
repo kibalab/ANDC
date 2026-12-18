@@ -17,7 +17,8 @@ namespace K13A.ANDC
 
         public ANDCCodec(ANDCModel model)
         {
-            if (!model || model.Header == null) throw new ArgumentException("Use an imported ANDC model.", nameof(model));
+            if (!model || model.Header == null)
+                throw new ArgumentException("Use an imported ANDC model.", nameof(model));
             _model = model;
             _basis = new float[3 * model.JointCount];
             _latent = new float[2 * model.LatentSize];
@@ -75,14 +76,17 @@ namespace K13A.ANDC
             return true;
         }
 
-        public bool TryDecode(byte[] packet, Quaternion[] rotations, out Vector3 hipsPosition, out Quaternion hipsRotation)
+        public bool TryDecode(byte[] packet, Quaternion[] rotations,
+            out Vector3 hipsPosition, out Quaternion hipsRotation)
             => TryDecode(packet, packet?.Length ?? 0, rotations, out hipsPosition, out hipsRotation);
 
-        public bool TryDecode(byte[] packet, int length, Quaternion[] rotations, out Vector3 hipsPosition, out Quaternion hipsRotation)
+        public bool TryDecode(byte[] packet, int length, Quaternion[] rotations,
+            out Vector3 hipsPosition, out Quaternion hipsRotation)
         {
             hipsPosition = Vector3.zero;
             hipsRotation = Quaternion.identity;
-            if (packet == null || length > packet.Length || length < _model.BasePacketSize || length > _model.PacketSize ||
+            if (packet == null || length > packet.Length || length < _model.BasePacketSize ||
+                length > _model.PacketSize ||
                 rotations == null || rotations.Length != _model.JointCount) return false;
             byte[] header = _model.Header;
             bool adaptive = _model.FormatVersion == 2;
@@ -121,7 +125,8 @@ namespace K13A.ANDC
                 }
             }
             Reconstruct();
-            if (adaptive && !RotationCorrections.Apply(_decoded, packet, _model.BasePacketSize, packet[3])) return false;
+            if (adaptive && !RotationCorrections.Apply(_decoded, packet, _model.BasePacketSize, packet[3]))
+                return false;
             Array.Copy(_decoded, rotations, rotations.Length);
             hipsPosition = position;
             hipsRotation = root.normalized;

@@ -7,11 +7,11 @@ namespace K13A.ANDC
     {
         private const float Extent = 0.7071067811865475f;
 
-        internal static bool Encode(in Layout l, int width, byte[] data, int start, int length,
+        internal static bool Encode(in Layout layout, int width, byte[] data, int start, int length,
             byte[] packet, ref int bit)
         {
             int end = start + length;
-            if (l.Scalar == FieldType.Bool)
+            if (layout.Scalar == FieldType.Bool)
             {
                 for (int i = start; i < end; i++) Wire.Pack(packet, ref bit, data[i], 1);
                 return true;
@@ -21,36 +21,37 @@ namespace K13A.ANDC
                 for (int i = start; i < end; i += 4) Wire.Pack(packet, ref bit, Wire.U32(data, i), 32);
                 return true;
             }
-            if (l.Scalar == FieldType.Quaternion)
+            if (layout.Scalar == FieldType.Quaternion)
             {
                 for (int i = start; i < end; i += 16)
-                    if (!PackRotation(data, i, packet, ref bit, width, l.Field)) return false;
+                    if (!PackRotation(data, i, packet, ref bit, width, layout.Field)) return false;
                 return true;
             }
-            float min = l.Field.minimum;
-            float max = l.Field.maximum;
+            float min = layout.Field.minimum;
+            float max = layout.Field.maximum;
             uint mask = (1u << width) - 1;
             float step = (max - min) / mask;
             double scale = mask / ((double)max - min);
-            bool bounded = l.Field.policy == CompressionPolicy.ErrorBounded;
+            bool bounded = layout.Field.policy == CompressionPolicy.ErrorBounded;
             for (int i = start; i < end; i += 4)
             {
                 float v = Wire.Float(data, i);
                 if (!(v >= min && v <= max)) return false;
                 uint code = (uint)(((double)v - min) * scale + 0.5);
                 float decoded = min + code * step;
-                if (float.IsInfinity(decoded) || (bounded && !(Math.Abs((double)v - decoded) <= l.MaxComponentError(v))))
+                if (float.IsInfinity(decoded) ||
+                    (bounded && !(Math.Abs((double)v - decoded) <= layout.MaxComponentError(v))))
                     return false;
                 Wire.Pack(packet, ref bit, code, width);
             }
             return true;
         }
 
-        internal static bool Decode(in Layout l, int width, byte[] packet, ref int bit,
+        internal static bool Decode(in Layout layout, int width, byte[] packet, ref int bit,
             byte[] data, int start, int length)
         {
             int end = start + length;
-            if (l.Scalar == FieldType.Bool)
+            if (layout.Scalar == FieldType.Bool)
             {
                 for (int i = start; i < end; i++) data[i] = (byte)Wire.Unpack(packet, ref bit, 1);
                 return true;
@@ -60,7 +61,7 @@ namespace K13A.ANDC
                 for (int i = start; i < end; i += 4) Wire.Put32(data, i, Wire.Unpack(packet, ref bit, 32));
                 return true;
             }
-            if (l.Scalar == FieldType.Quaternion)
+            if (layout.Scalar == FieldType.Quaternion)
             {
                 for (int i = start; i < end; i += 16)
                 {
@@ -72,8 +73,8 @@ namespace K13A.ANDC
                 }
                 return true;
             }
-            float min = l.Field.minimum;
-            float step = (l.Field.maximum - min) / ((1u << width) - 1);
+            float min = layout.Field.minimum;
+            float step = (layout.Field.maximum - min) / ((1u << width) - 1);
             for (int i = start; i < end; i += 4)
             {
                 float value = min + Wire.Unpack(packet, ref bit, width) * step;
@@ -83,10 +84,11 @@ namespace K13A.ANDC
             return true;
         }
 
-        private static bool PackRotation(byte[] data, int p, byte[] packet, ref int bit, int width, ANDCField field)
+        private static bool PackRotation(byte[] data, int offset, byte[] packet,
+            ref int bit, int width, ANDCField field)
         {
-            var q = new Quaternion(Wire.Float(data, p), Wire.Float(data, p + 4),
-                Wire.Float(data, p + 8), Wire.Float(data, p + 12));
+            var q = new Quaternion(Wire.Float(data, offset), Wire.Float(data, offset + 4),
+                Wire.Float(data, offset + 8), Wire.Float(data, offset + 12));
             if (!(Mathf.Abs(Quaternion.Dot(q, q) - 1) < 0.0001f)) return false;
             int largest = 0;
             for (int i = 1; i < 4; i++)

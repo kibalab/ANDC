@@ -31,7 +31,7 @@ namespace K13A.ANDC
             return ANDCCodec.Unproject(v * (token >= 512 ? 2 * step : step));
         }
 
-        private bool TrySmall(int p, int index, Vector3 v, Quaternion prediction, Quaternion input)
+        private bool TrySmall(int offset, int index, Vector3 v, Quaternion prediction, Quaternion input)
         {
             if (_step == 0) return false;
             for (int band = 0; band < 2; band++)
@@ -41,7 +41,7 @@ namespace K13A.ANDC
                 for (int c = 0; c < 3; c++)
                     token |= (3 + Mathf.RoundToInt(Mathf.Clamp(v[c] / scale, -3, 3))) << (3 * c);
                 if (!Within(Quaternion.Inverse(prediction * Delta(token, _step)) * input)) continue;
-                Wire.Put16(_tokens, p, index | (token << 6));
+                Wire.Put16(_tokens, offset, index | (token << 6));
                 return true;
             }
             return false;
@@ -93,35 +93,35 @@ namespace K13A.ANDC
             mode |= Mask;
             Array.Clear(packet, start, maskSize);
             int bit = (start + maskSize) * 8;
-            for (int p = 0; p < sparse; p += stride)
+            for (int offset = 0; offset < sparse; offset += stride)
             {
-                int i = _tokens[p] & 63;
+                int i = _tokens[offset] & 63;
                 packet[start + (i >> 3)] |= (byte)(1 << (i & 7));
-                uint word = stride == 2 ? (uint)Wire.U16(_tokens, p) : Wire.U32(_tokens, p);
+                uint word = stride == 2 ? (uint)Wire.U16(_tokens, offset) : Wire.U32(_tokens, offset);
                 Wire.Pack(packet, ref bit, word >> 6, width);
             }
             return dense;
         }
 
-        internal bool Read(Span<Quaternion> pose, byte[] packet, int p, int end, int mode)
+        internal bool Read(Span<Quaternion> pose, byte[] packet, int offset, int end, int mode)
         {
             bool small = (mode & Small) != 0;
             bool mask = (mode & Mask) != 0;
             int stride = small ? 2 : 4;
             int width = 8 * stride - 6;
-            if (end == p) return mode == 0;
-            int table = p;
+            if (end == offset) return mode == 0;
+            int table = offset;
             if (mask)
             {
-                p += (pose.Length + 7) / 8;
-                if (p >= end) return false;
+                offset += (pose.Length + 7) / 8;
+                if (offset >= end) return false;
                 int lastBits = pose.Length & 7;
-                if (lastBits > 0 && (packet[p - 1] >> lastBits) != 0) return false;
+                if (lastBits > 0 && (packet[offset - 1] >> lastBits) != 0) return false;
             }
-            else if ((end - p) % stride != 0) return false;
+            else if ((end - offset) % stride != 0) return false;
             int last = -1;
-            int bit = p * 8;
-            int count = mask ? pose.Length : (end - p) / stride;
+            int bit = offset * 8;
+            int count = mask ? pose.Length : (end - offset) / stride;
             for (int j = 0; j < count; j++)
             {
                 if (mask && (packet[table + (j >> 3)] & (1 << (j & 7))) == 0) continue;

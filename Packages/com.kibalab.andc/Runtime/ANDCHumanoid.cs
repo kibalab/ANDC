@@ -69,7 +69,8 @@ namespace K13A.ANDC
             _stream = null;
             _codec = null;
             _animator = GetComponent<Animator>();
-            if (!model || !_animator || !_animator.avatar || !_animator.isHuman || !_animator.avatar.isValid) return false;
+            if (!model || !_animator || !_animator.avatar || !_animator.isHuman || !_animator.avatar.isValid)
+                return false;
             _hips = _animator.GetBoneTransform(HumanBodyBones.Hips);
             if (!_hips) return false;
             _bones = new Transform[model.JointCount];
@@ -135,7 +136,8 @@ namespace K13A.ANDC
             Quaternion rotation;
             if (useCompact)
             {
-                if (!_stream.TryDecode(packet, length, _frame) || !_frame.TryGet(0, out pos) || !ANDCCodec.Finite(pos) ||
+                if (!_stream.TryDecode(packet, length, _frame) || !_frame.TryGet(0, out pos) ||
+                    !ANDCCodec.Finite(pos) ||
                     !_frame.TryGet(1, out rotation) || !_frame.TryGetArray<Quaternion>(2, out var values)) return false;
                 values.CopyTo(_rotations);
             }

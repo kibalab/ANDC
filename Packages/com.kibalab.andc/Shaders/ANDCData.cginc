@@ -27,6 +27,7 @@ static const uint ANDCPresenceFlag = 128u;
 static const uint ANDCPackedBlock = 16u;
 static const uint ANDCRawBlock = 20u;
 static const uint ANDCRawFrame = 24u;
+static const float4 ANDCCorrectionRanges = float4(1.0 / 64, 1.0 / 8, 0.5, 4);
 
 Texture2D<float4> _ANDCSchema;
 
@@ -383,7 +384,7 @@ bool ANDCNeural(ANDCFieldView f, uint element, out uint4 result)
             uint3 code = (token >> uint3(2,10,18)) & 255u;
             if (any(code == 0)) return false;
             uint band = token & 3u;
-            float range = band == 0 ? 0.015625 : band == 1 ? 0.125 : band == 2 ? 0.5 : 4;
+            float range = ANDCCorrectionRanges[band];
             v = ((float3)code - 128) * (range / 508);
         }
         float s = dot(v, v);
@@ -405,7 +406,7 @@ bool ANDCNeural(ANDCFieldView f, uint element, out uint4 result)
             if (found) return false;
             found = true;
             uint band = (code >> 6) & 3u;
-            float range = band == 0 ? 0.015625 : band == 1 ? 0.125 : band == 2 ? 0.5 : 4;
+            float range = ANDCCorrectionRanges[band];
             float3 v = ((float3)residual - 128) * (range / 508);
             float s = dot(v, v);
             float4 q = float4(2 * v, 1 - s) / (1 + s);

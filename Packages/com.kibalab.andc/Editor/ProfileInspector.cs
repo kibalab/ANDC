@@ -56,7 +56,8 @@ namespace K13A.ANDC.Editor
                     var bounded = serializedObject.FindProperty("bounded");
                     EditorGUILayout.PropertyField(bounded, new GUIContent("Bounded Error"));
                     if (!bounded.boolValue)
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("corrections"), new GUIContent("Correction Slots"));
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("corrections"),
+                            new GUIContent("Correction Slots"));
                 }
             }
             var fields = serializedObject.FindProperty("fields");
@@ -112,7 +113,8 @@ namespace K13A.ANDC.Editor
             var type = (FieldType)field.FindPropertyRelative("type").intValue;
             var key = field.FindPropertyRelative("key");
             if (draw)
-                field.isExpanded = EditorGUI.Foldout(rect, field.isExpanded, key.stringValue + "  (" + type + ")", true);
+                field.isExpanded = EditorGUI.Foldout(rect, field.isExpanded,
+                    key.stringValue + "  (" + type + ")", true);
             if (!field.isExpanded) return 1;
             int rows = 1;
             void Row(string name, string title)

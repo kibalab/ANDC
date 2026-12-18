@@ -25,7 +25,8 @@ namespace K13A.ANDC
         public bool IsLinear => _linear ??= CheckLinear();
 
         internal DenseLayer EncodeLayer => _encodeLayer ??= new DenseLayer(encoder, LatentSize, Features);
-        internal DenseLayer DecodeLayer => _decodeLayer ??= new DenseLayer(decoder, Features, IsLinear ? LatentSize : 2 * LatentSize);
+        internal DenseLayer DecodeLayer => _decodeLayer ??=
+            new DenseLayer(decoder, Features, IsLinear ? LatentSize : 2 * LatentSize);
         internal float[] Importance => _importance ??= ColumnEnergy();
 
         private float[] ColumnEnergy()
@@ -66,15 +67,16 @@ namespace K13A.ANDC
         internal byte[] Widths => widths;
         internal Quaternion[] Reference => reference;
 
-        internal void Initialize(string id, int n, int size, byte[] layout, Quaternion[] rest, float[] enc, float[] dec)
+        internal void Initialize(string id, int featureCount, int size, byte[] layout, Quaternion[] rest,
+            float[] encoderWeights, float[] decoderWeights)
         {
             fingerprint = id;
-            features = n;
+            features = featureCount;
             bytes = size;
             widths = layout;
             reference = rest;
-            encoder = enc;
-            decoder = dec;
+            encoder = encoderWeights;
+            decoder = decoderWeights;
         }
     }
 }

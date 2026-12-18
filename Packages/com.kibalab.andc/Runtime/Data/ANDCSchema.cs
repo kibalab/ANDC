@@ -241,14 +241,17 @@ namespace K13A.ANDC
                 {
                     if (target == DecoderTarget.Portable || f.policy != CompressionPolicy.ErrorBounded ||
                         f.metric > ErrorMetric.Euclidean || layout.Scalar == FieldType.Quaternion ||
-                        (f.metric == ErrorMetric.Relative && !(f.absoluteFloor >= 0 && f.absoluteFloor < float.PositiveInfinity)))
-                        throw new ArgumentException("Choose a bounded numeric CPU or GPU field with a valid error metric: " + f.key);
+                        (f.metric == ErrorMetric.Relative &&
+                            !(f.absoluteFloor >= 0 && f.absoluteFloor < float.PositiveInfinity)))
+                        throw new ArgumentException(
+                            "Choose a bounded numeric CPU or GPU field with a valid error metric: " + f.key);
                     writer.Write("ANDC/metric/1");
                     writer.Write((byte)f.metric);
                     if (f.metric == ErrorMetric.Relative) writer.Write(f.absoluteFloor);
                 }
                 if (compact && layout.Variable && (i != fields.Length - 1 || !f.model))
-                    throw new ArgumentException("Compact allows only one variable field: a final, full-length vector model.");
+                    throw new ArgumentException(
+                        "Compact allows only one variable field: a final, full-length vector model.");
                 Fields[i] = layout;
                 Capacity += layout.Size;
                 if (layout.Variable)
@@ -283,13 +286,15 @@ namespace K13A.ANDC
                     if (target == DecoderTarget.Portable || f.policy != required ||
                         f.type < FieldType.Float32Array || f.type > FieldType.QuaternionArray ||
                         f.model.Rotations != (f.type == FieldType.QuaternionArray) || f.model.InputBytes != layout.Size)
-                        throw new ArgumentException($"Use a matching {required} vector model and CPU or GPU target: " + f.key);
+                        throw new ArgumentException(
+                            $"Use a matching {required} vector model and CPU or GPU target: " + f.key);
                     writer.Write(f.model.Fingerprint);
                     if (compact && maxCorrections > 0)
                     {
                         if (!f.model.Rotations || f.capacity > 64 || f.capacity < maxCorrections ||
                             !(f.tolerance >= 0 && f.tolerance <= 180))
-                            throw new ArgumentException("Use up to 64 rotations, enough joints for the slots and a 0..180 degree threshold.");
+                            throw new ArgumentException(
+                                "Use up to 64 rotations, enough joints for the slots and a 0..180 degree threshold.");
                         writer.Write(f.tolerance);
                     }
                 }
@@ -305,10 +310,10 @@ namespace K13A.ANDC
                 int latent = last.Field.model.LatentBytes - Math.Clamp(scales - 2, 0, 3);
                 if (last.Scalar == FieldType.Quaternion)
                 {
-                    Profiles = new LatentLayout[4];
+                    Profiles = new LatentLayout[(int)PoseSearch.Fine + 1];
                     for (int i = 0; i < Profiles.Length; i++)
                     {
-                        Profiles[i] = new LatentLayout(last.Field.model, i);
+                        Profiles[i] = new LatentLayout(last.Field.model, (PoseSearch)i);
                         latent = Math.Min(latent, Profiles[i].Size - Math.Clamp(scales - 2, 0, 3));
                     }
                 }
@@ -319,7 +324,8 @@ namespace K13A.ANDC
             {
                 if (Columns == 0 && maxCorrections != 0)
                     throw new ArgumentException("Corrections require a rotation model.");
-                MaxPacketSize = CompactBody + 4 + (Columns == 0 ? 0 : fields[Count - 1].model.LatentBytes + 4 * maxCorrections);
+                MaxPacketSize = CompactBody + 4 +
+                    (Columns == 0 ? 0 : fields[Count - 1].model.LatentBytes + 4 * maxCorrections);
                 int groups = Columns == 0 ? 0 : (fields[Count - 1].model.LatentSize + 15) / 16;
                 MinPacketSize = MaxPacketSize - 4 * maxCorrections - Math.Clamp(groups - 2, 0, 3);
             }

@@ -29,15 +29,16 @@ namespace K13A.ANDC
             int network = schema.Count + 1;
             for (int i = 0; i < schema.Count; i++)
             {
-                ref readonly var l = ref schema.Fields[i];
+                ref readonly var layout = ref schema.Fields[i];
                 int row = width * (i + 1);
-                pixels[row] = new Color((int)l.Field.type, (int)l.Scalar, l.Stride, l.Size);
-                pixels[row + 1] = new Color(l.Column + 1, l.Field.minimum, l.Field.maximum, l.Field.model ? network : 0);
-                if (l.Field.model)
+                pixels[row] = new Color((int)layout.Field.type, (int)layout.Scalar, layout.Stride, layout.Size);
+                pixels[row + 1] = new Color(layout.Column + 1, layout.Field.minimum,
+                    layout.Field.maximum, layout.Field.model ? network : 0);
+                if (layout.Field.model)
                 {
                     if (schema.Profiles != null)
-                        PackProfiles(pixels, width * network, schema.Profiles, l.Field.tolerance);
-                    network = PackNetwork(pixels, width, network, l.Field.model);
+                        PackProfiles(pixels, width * network, schema.Profiles, layout.Field.tolerance);
+                    network = PackNetwork(pixels, width, network, layout.Field.model);
                 }
             }
             int layoutVersion = schema.IsCompact ? 1 : 0;
@@ -52,14 +53,14 @@ namespace K13A.ANDC
                 int bit = 0;
                 for (int i = 0; i < schema.Count; i++)
                 {
-                    ref readonly var l = ref schema.Fields[i];
+                    ref readonly var layout = ref schema.Fields[i];
                     int row = width * (i + 1);
-                    bool raw = cap == RawColumn && !l.Variable && l.Scalar != FieldType.Bool;
-                    int bits = raw ? 32 : l.Precision(cap);
-                    int size = raw ? l.Size * 8 : l.ScalarBits(cap);
-                    float step = bits == 32 ? 0 : (l.Field.maximum - l.Field.minimum) / ((1u << bits) - 1);
+                    bool raw = cap == RawColumn && !layout.Variable && layout.Scalar != FieldType.Bool;
+                    int bits = raw ? 32 : layout.Precision(cap);
+                    int size = raw ? layout.Size * 8 : layout.ScalarBits(cap);
+                    float step = bits == 32 ? 0 : (layout.Field.maximum - layout.Field.minimum) / ((1u << bits) - 1);
                     pixels[row + cap] = new Color(bit, bits, size, step);
-                    if (!l.Variable) bit += size;
+                    if (!layout.Variable) bit += size;
                 }
                 pixels[cap] = new Color((bit + 7) / 8, layoutVersion, schema.MaxCorrections, minimum);
             }
@@ -104,14 +105,15 @@ namespace K13A.ANDC
                 bit += 4 * model.Widths[g];
             }
             float[] weights = model.Decoder;
-            int p = 0;
+            int weightIndex = 0;
             for (int j = 0; j < model.Features; j++)
             {
                 int at = (++row) * width;
                 var q = model.Rotations ? model.Reference[j / 3] : Quaternion.identity;
-                pixels[at] = new Color(weights[p++], q[j % 3], q.w, model.IsLinear ? 1 : 0);
-                for (int g = 1; g <= 2 * groups; g++, p += 4)
-                    pixels[at + g] = new Color(weights[p], weights[p + 1], weights[p + 2], weights[p + 3]);
+                pixels[at] = new Color(weights[weightIndex++], q[j % 3], q.w, model.IsLinear ? 1 : 0);
+                for (int g = 1; g <= 2 * groups; g++, weightIndex += 4)
+                    pixels[at + g] = new Color(weights[weightIndex], weights[weightIndex + 1],
+                        weights[weightIndex + 2], weights[weightIndex + 3]);
             }
             return row + 1;
         }

@@ -16,10 +16,13 @@ namespace K13A.ANDC.Editor
             if (compact.boolValue) EditorGUILayout.PropertyField(bounded, new GUIContent("Bounded Error"));
             if (compact.boolValue && bounded.boolValue)
             {
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("maxDegrees"), new GUIContent("Max Error (degrees)"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("search"), new GUIContent("Width Selection"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("maxDegrees"),
+                    new GUIContent("Max Error (degrees)"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("search"),
+                    new GUIContent("Width Selection"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("byteBudget"),
-                    new GUIContent("Packet Limit (B)", "Zero uses the destination buffer size. A failed frame is not sent."));
+                    new GUIContent("Packet Limit (B)",
+                        "Zero uses the destination buffer size. A failed frame is not sent."));
             }
             else EditorGUILayout.PropertyField(serializedObject.FindProperty("correctionThresholdDegrees"));
             serializedObject.ApplyModifiedProperties();

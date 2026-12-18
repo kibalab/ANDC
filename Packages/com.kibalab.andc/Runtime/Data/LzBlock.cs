@@ -19,34 +19,35 @@ namespace K13A.ANDC
             _generation += length;
             int sourceEnd = start + length;
             int anchor = start;
-            int p = start;
+            int sourceOffset = start;
             int cursor = position;
             int bound = position + limit;
-            while (p <= sourceEnd - 12)
+            while (sourceOffset <= sourceEnd - 12)
             {
-                uint word = Wire.U32(data, p);
+                uint word = Wire.U32(data, sourceOffset);
                 uint key = unchecked(word * 2654435761u) >> 20;
                 int previous = _locations[key] - stamp + start;
-                _locations[key] = stamp + p - start;
+                _locations[key] = stamp + sourceOffset - start;
                 if (previous < start || Wire.U32(data, previous) != word)
                 {
-                    p++;
+                    sourceOffset++;
                     continue;
                 }
-                int literals = p - anchor;
+                int literals = sourceOffset - anchor;
                 int match = 4;
-                while (p + match < sourceEnd - 5 && data[p + match] == data[previous + match]) match++;
+                while (sourceOffset + match < sourceEnd - 5 && data[sourceOffset + match] == data[previous + match])
+                    match++;
                 int extra = ExtensionBytes(literals) + ExtensionBytes(match - 4);
                 if (cursor + literals + extra + 3 > bound) return 0;
                 output[cursor++] = (byte)(Math.Min(15, literals) * 16 + Math.Min(15, match - 4));
                 WriteLength(output, ref cursor, literals);
                 if (literals > 0) Buffer.BlockCopy(data, anchor, output, cursor, literals);
                 cursor += literals;
-                Wire.Put16(output, cursor, p - previous);
+                Wire.Put16(output, cursor, sourceOffset - previous);
                 cursor += 2;
                 WriteLength(output, ref cursor, match - 4);
-                p += match;
-                anchor = p;
+                sourceOffset += match;
+                anchor = sourceOffset;
             }
             int tail = sourceEnd - anchor;
             if (cursor + tail + 1 + ExtensionBytes(tail) > bound) return 0;
@@ -83,24 +84,24 @@ namespace K13A.ANDC
             return length;
         }
 
-        internal static bool Decode(byte[] data, int p, int end, byte[] output, int start, int length)
+        internal static bool Decode(byte[] data, int sourceOffset, int end, byte[] output, int start, int length)
         {
             int limit = start + length;
             int cursor = start;
-            while (p < end)
+            while (sourceOffset < end)
             {
-                byte token = data[p++];
-                int literals = ReadLength(data, ref p, end, token >> 4);
-                if (literals < 0 || literals > end - p || literals > limit - cursor) return false;
-                if (literals > 0) Buffer.BlockCopy(data, p, output, cursor, literals);
-                p += literals;
+                byte token = data[sourceOffset++];
+                int literals = ReadLength(data, ref sourceOffset, end, token >> 4);
+                if (literals < 0 || literals > end - sourceOffset || literals > limit - cursor) return false;
+                if (literals > 0) Buffer.BlockCopy(data, sourceOffset, output, cursor, literals);
+                sourceOffset += literals;
                 cursor += literals;
-                if (p == end) return cursor == limit && literals >= 5 && (token & 15) == 0;
-                if (end - p < 2 || limit - cursor < 12) return false;
-                int distance = Wire.U16(data, p);
+                if (sourceOffset == end) return cursor == limit && literals >= 5 && (token & 15) == 0;
+                if (end - sourceOffset < 2 || limit - cursor < 12) return false;
+                int distance = Wire.U16(data, sourceOffset);
                 if (distance == 0 || distance > cursor - start) return false;
-                p += 2;
-                int match = ReadLength(data, ref p, end, token & 15);
+                sourceOffset += 2;
+                int match = ReadLength(data, ref sourceOffset, end, token & 15);
                 if (match < 0 || match + 4 > limit - cursor - 5) return false;
                 match += 4;
                 if (distance >= match) Buffer.BlockCopy(output, cursor - distance, output, cursor, match);

@@ -63,7 +63,8 @@ namespace K13A.ANDC.Editor
             }
         }
 
-        private static void Sample(Animator animator, AnimationClip clip, int fps, List<Transform> joints, BinaryWriter writer)
+        private static void Sample(Animator animator, AnimationClip clip, int fps,
+            List<Transform> joints, BinaryWriter writer)
         {
             var graph = PlayableGraph.Create("ANDC Sample");
             try
