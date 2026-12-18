@@ -15,3 +15,4 @@ Validation~/ProjectSettings/*
 !Validation~/ProjectSettings/ProjectVersion.txt
 Validation~/Packages/packages-lock.json
 Validation~/Results/
+Integration~/Lab/
