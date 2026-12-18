@@ -1,0 +1,191 @@
+# TNMC3: compressing data
+
+Install `Packages/com.kibalab.tnmc/package.json` from disk in Unity 2022.3.
+Choose **Data Loopback** in the package's Samples tab. Attach
+`TNMCDataLoopback` to an empty GameObject. Assign different source and
+destination transforms in matching parent spaces, enter Play Mode, and move
+the source. Change the control values and byte budget. **Measure Next 300
+Frames** runs a second encode/decode for diagnostics and logs the results.
+Turn measurement off when timing your application.
+
+## Designing a profile
+
+Use **Create > TNMC > Data Profile** or construct a schema in C#. Give fields
+unique, stable keys. Order matters. Share the same profile and vector models
+on both sides. A different schema ID rejects the packet; no field names or
+model weights are sent. Re-export shader layouts when the ID changes.
+
+| Target | Available readers | Compression choices |
+| --- | --- | --- |
+| Portable | Unity C#, HLSL, optional Udon bridge | Raw, constant, bit packing, integer range, up to 16 palette entries |
+| Gpu | Unity C#, HLSL | Portable plus sparse and optional neural blocks |
+| Cpu | Unity C# | All of the above plus runs, integer deltas and LZ4 blocks |
+
+Choose a policy per field:
+
+- **Lossless** is the default. It preserves exact bytes, including float bit patterns. Use it for IDs, flags, strings, counters, triggers, and already packed data.
+- **ErrorBounded** uses the specified maximum absolute component error for floats and vectors, or degrees per rotation for quaternions. Set a realistic range for non-rotation fields. A value outside the range, an invalid rotation, or an unachievable precision falls back to exact representation. Fixed scalars share a raw fallback flag. Variable blocks can fall back independently. Quaternion sign is not significant for angular error.
+- **FixedBudget** lets the encoder reduce bits per component, starting at the configured precision, down to two. Only floating-point types support lossy policies. A shared precision cap affects only budgeted fields; if even the smallest valid encoding cannot fit, encoding fails without changing the destination. No fields are silently dropped. Budgeted fields have no additional error guarantee.
+
+Bounds are checked against the Unity encoder's reconstruction. GPU and VM
+floating-point operations can differ in the final bits. Leave a margin for
+platform differences. Use Lossless when bit equality matters.
+
+A profile has 1 to 256 fields. Capacity means elements for numeric arrays,
+bytes for strings, raw bytes and string arrays (including lengths). The
+worst-case buffer must fit 65,535 bytes. Transports can impose much smaller
+limits. A single bool costs 21 bytes as a packet: group small values together.
+Random bytes cannot be guaranteed to shrink. A raw variable block still costs
+five bytes beyond its data, plus shared packet overhead.
+
+## C# API
+
+Reference `K13A.TNMC` and import `K13A.TNMC`. Construct once per stream:
+
+```csharp
+var schema = new TNMCSchema(DecoderTarget.Gpu,
+    new TNMCField("scene", FieldType.Int32),
+    new TNMCField("cue", FieldType.UTF8String, 128),
+    new TNMCField("weights", FieldType.Float32Array, 64)
+        { policy = CompressionPolicy.ErrorBounded, tolerance = 0.002f });
+var stream = new TNMCStream(schema);
+var send = new TNMCFrame(schema);
+var receive = new TNMCFrame(schema);
+var buffer = new byte[schema.MaxPacketSize];
+```
+
+Or use `profile.CreateSchema()`. Reuse that schema **instance** for a stream
+and its local frames. Separate endpoints use equivalent schemas. For each update:
+
+```csharp
+if (send.TrySet(0, 42) && send.TrySetString(1, "Go") &&
+    send.TrySetArray(2, weights) &&
+    stream.TryEncode(send, buffer, 0, Math.Min(256, buffer.Length), out int n))
+{
+    if (stream.TryDecode(buffer, n, receive) &&
+        receive.TryGet(0, out int scene) &&
+        receive.TryGetArray<float>(2, out var levels))
+        Apply(scene, receive.GetString(1), levels);
+}
+```
+
+Here `weights` is a float array with values in [0,1]; `Apply` is your callback.
+Use `System.Math` for `Math.Min`. Transmit exactly `n` bytes. For asynchronous
+transports retain a buffer until the send completes. Streams own scratch space:
+do not use one instance concurrently. Decode failures leave the last accepted
+frame unchanged. Frames need no prior packet; the transport decides how to
+handle loss, duplicates and ordering.
+
+Use `Clear()` or `Remove(index)` for absence. A present empty array or string is
+different. A failed setter does not erase its previous value. `Has(index)`,
+`Bytes(index)`, `TrySetBytes`, `TrySetStrings`, `GetStrings` and
+`schema.IndexOf(key)` cover dynamic access. Cache indices. Spans are views;
+consume them before changing the frame or decoding again. String getters
+allocate strings. For a hot path consume UTF-8 through `Bytes` instead.
+
+Use a separate `TNMCAnalyzer(schema)`. Call `Measure(source, budget)` on
+representative frames, then inspect `ToString()` or `analyzer[index]`.
+The analyzer actually encodes and decodes. Min/max savings exclude zero-source
+frames. Overall savings is one minus total packet bytes divided by total
+present value bytes. Per-field bits include each present variable's directory
+entry and block prefix but not shared overhead, padding or absent field slots.
+Violations count differing lossless fields or out-of-bound numeric samples,
+not dropped transport frames. Times exclude analysis and transport.
+
+## Optional vector models
+
+Install PyTorch and NumPy only on the training machine. From the repository root:
+
+```powershell
+python Packages/com.kibalab.tnmc/Tools~/train_vectors.py train.csv Assets/Levels.tnv --test validation.csv --bytes 32 --tolerance 0.002
+```
+
+Use different training and validation captures. Supply one row per sample,
+without a header, as CSV or a 2-D NumPy file. Use 4 to 1024 finite scalar
+components. For rotations use `--rotations` with xyzw groups or a pair of
+`.tnposes` captures. Tolerance is in degrees for rotations. Choose a latent
+budget in multiples of four bytes and compare final packets, not just latent
+size. The trainer's estimates are before fallback and packet overhead.
+
+Import the resulting `.tnv` and assign it to an ErrorBounded float, Vector2,
+Vector3 or quaternion array in a Cpu or Gpu profile. The complete component
+count and order must match. A partial array uses ordinary compression. Neural
+mode is tried only when smaller than the current candidate. Large prediction
+errors are corrected individually or the entire block falls back. Tolerance
+in the profile, not the training command, controls the encoder.
+
+## Shader access
+
+Export the layout in the profile inspector, or bind the result of
+`TNMCShaderLayout.Create(schema)` to `_TNMCSchema`. Destroy runtime textures
+when done. For an independent stream, upload little-endian packet bytes
+to a single-row linear RGBA32 texture, point filtering, no mipmaps, padded
+to complete pixels. Bind it to `_TNMCPacket`. Respect the device's texture
+width. In shader model 4.0 or later:
+
+```hlsl
+#include "Packages/com.kibalab.tnmc/Shaders/TNMCData.cginc"
+TNMCView v;
+TNMCFieldView field;
+float4 value;
+if (!TNMCTryOpen(uint2(0, 0), byteCount, v)) return 0;
+if (!TNMCTryField(v, 2, field)) return 0;
+if (!TNMCTryRead(field, elementIndex, value)) return 0;
+return value;
+```
+
+Use actual unpadded byte count. `TNMCTryReadBits` returns uint4 lanes;
+prefer it for exact int32, raw bits or UTF-8 bytes. Strings expose bytes,
+not glyphs. Opening verifies header and layout, **not** integrity. Verify
+`TNMCCheckCrc(v)` in a separate validation pass once per packet or validate
+before upload. Do not repeat a full CRC per vertex. The sample shader uses
+`_Field = -1` for checking the CRC. CRC detects corruption, not forgery.
+
+## TNM3 packet format (preview)
+
+All multi-byte values are little endian; bit streams are LSB first. Independent
+of TNM1 and TNM2. No version negotiation.
+
+| Offset | Bytes | Content |
+| --- | ---: | --- |
+| 0 | 4 | ASCII TNM3 |
+| 4 | 8 | First eight SHA-256 bytes of the canonical schema definition in TNMCSchema |
+| 12 | 2 | Total packet bytes, including CRC |
+| 14 | 1 | Bit 7 presence mask; bit 6 raw fixed scalars; bits 0..5 precision cap (2..24) |
+| 15 | 1 | Field count minus one |
+| 16 | optional | Presence bits in schema order, rounded up to bytes; otherwise all present |
+| next | variable | Fixed scalar slots, then padding to the next byte |
+| next | 2 per variable | Absolute exclusive block end, from packet start; absent blocks take zero bytes |
+| next | variable | Present variable blocks in field order |
+| end - 4 | 4 | IEEE CRC32 of all preceding bytes |
+
+Type IDs: 1 bool, 2 int32, 3 float32, 4 Vector2, 5 Vector3, 6 quaternion,
+7 UTF-8, 8 raw bytes, 9..15 arrays of types 1..7. A raw bool is one byte
+(0/1). Float lanes use IEEE binary32 in xyzw order. A string array starts
+with a uint16 count, then repeated uint16 byte length and UTF-8 bytes.
+Other arrays are contiguous values. Missing fixed slots still occupy bits.
+Fixed bools take one bit, even under raw fallback. Integers use 32 bits.
+A quantized vector uses one uniform code per component; rotations use
+the index of the largest absolute component (2 bits), then three codes
+over [-1/sqrt(2),1/sqrt(2)], normalizing sign so the omitted lane is positive.
+
+Each present variable block starts with mode (one byte) and original byte
+length (uint16). Remaining bytes depend on mode:
+
+| ID | Body |
+| --- | --- |
+| 0 | Original bytes |
+| 1 | One repeated element |
+| 2 | Bit stream using field precision |
+| 3 | Width byte, int32 minimum, packed unsigned offsets |
+| 4 | Count byte (2..16), palette entries, packed indices |
+| 5 | Ascending uint16 index and nonzero element pairs |
+| 6 | uint16 run length and element pairs |
+| 7 | Width byte, first int32, packed ZigZag differences |
+| 8 | LZ4 block without size prefix |
+| 9 | Model-sized adaptive latent (scale bytes and mixed-width groups), then sorted corrections |
+
+A correction consists of a uint16 component index and raw float, or a uint16
+joint index and one byte-aligned rotation at the profile precision (raw xyzw
+for 32-bit precision). The profile fixes the width; the block end gives the
+number of corrections. Neural data requires the exact model fingerprint.

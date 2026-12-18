@@ -1,11 +1,14 @@
 # TNMC | Trans Neural Motion Compression
 
-An experimental, transport-independent Unity package for compressing Humanoid poses.
-Train a model on your own motion clips, choose a byte budget per pose,
-then decode the pose with C# or HLSL. No TSMP, VRChat SDK or neural runtime is required.
+TNMC3 compresses typed data for real-time Unity applications. The core package
+needs neither TSMP nor the VRChat SDK. Start without a model; train a vector
+predictor only when it improves measured size and error on representative data.
+The dedicated TNMC1 and TNMC2 Humanoid codecs remain available.
 
-- [Install, train and run a loopback](Packages/com.kibalab.tnmc/README.md)
+- [TNMC3: profiles, API and packet format](Packages/com.kibalab.tnmc/Documentation~/Data.md)
+- [Optional TSMP and UdonSharp integration](Packages/com.kibalab.tsmp.tnmc/README.md)
+- [Humanoid models: install, train and run a loopback](Packages/com.kibalab.tnmc/README.md)
+- [TNMC3 measurements and reproduction](Validation~/TNMC3.md)
 - [Validation project and measurements](Validation~/README.md)
 
-The runtime is for Unity C#, not UdonSharp. The package does not supply a
-network transport, cross-rig retargeting, or pretrained motion data.
+Both packages are previews. No trained models or motion captures are distributed.

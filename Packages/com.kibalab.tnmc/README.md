@@ -1,5 +1,9 @@
 # Trans Neural Motion Compression
 
+For general data compression, start with [TNMC3](Documentation~/Data.md).
+The Data Loopback sample needs no model or SDK. The rest of this page covers
+the original, dedicated TNMC1 and TNMC2 Humanoid codecs.
+
 TNMC compresses the local rotations of a Humanoid rig with a learned, quantized
 autoencoder. Hips position and rotation travel separately from the learned
 representation. Every packet decodes on its own, including the first packet
