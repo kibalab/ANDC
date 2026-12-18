@@ -159,3 +159,101 @@ measurement. The baked ID/length and CRC do not validate token semantics.
 Decision: retain opt-in bounded decoding, not a default format migration.
 Evaluate entropy, learned corrections and loss changes offline before
 enlarging the decoder or adding dependencies.
+
+## Phase 6: experimental gate
+
+All new research code is outside the packages. Use Python 3.10 with
+NumPy and CPU PyTorch, the previously generated Linear128.tnmc and
+the training, holdout and Challenge splits. The benchmark exports
+length-prefixed packets for each split. From the repo root:
+
+```powershell
+python Validation~/entropy.py
+python Validation~/motion_study.py
+python Validation~/latent_ans.py
+python -m pip install --target Validation~/Results/offline --only-binary=:all: --no-deps zfpy==1.0.1 pysz==1.1.0
+python Validation~/motion_study.py --external
+python Validation~/fit_trial.py
+```
+
+Only the external comparison needs those two Windows wheels. The fit
+script writes Trial92 and Trial84 in the ignored Generated folder;
+rebuild and run the study with label `trial`. No trial is distributed.
+Reserve `blind` for after model selection.
+
+| Holdout experiment | Mean B | Decision |
+| --- | ---: | --- |
+| Adaptive control | 126.125 | Keep |
+| Huffman, Rice k=6, static and position rANS on packed bytes | 127.125 | All chose raw plus mode |
+| Static Gaussian rANS on latent symbols | 126.053 | Skip |
+| Learned Gaussian rANS on latent symbols | 125.948 | Skip |
+| Three-stage uniform corrections | 126.502 | Skip |
+| Three-stage RVQ corrections | 126.073 | Skip |
+| Fine-tune 92 latents | 130.674 | Skip |
+| Fine-tune 84 latents | 215.555 | Skip |
+| ZFP fixed accuracy | 293.71 | Offline control only |
+| SZ3 absolute error | 353.58 | Offline control only |
+
+Keep the 32 B prefix, fixed Hips and CRC cost. Byte entropy counts one
+selector byte and two extra length bytes if compressed. Latent rANS
+assumes a free reserved selector, a four-byte state and shared frequency
+tables, hence an optimistic result. The 417-parameter network learns
+per-lane scales from the training split, not the eval split. Decoded
+symbols matched exactly. Savings were below 0.2 B/frame even ignoring
+the sequential decode and table storage. Do not replace random access.
+
+Uniform and RVQ replace only the correction tail, using a six-bit joint
+ID, two bits for the stage count and six bits per stage, zero meaning raw
+xyzw. Round-trip each bitstream; verify the final quaternion, not just
+the codebook distance. RVQ needs 2,304 B of shared FP32 centroids; 4,704
+of 4,708 residuals fit in one stage and four required two. A saving of
+0.052 B/frame does not justify a second shader path. These experiments
+reuse v2 packet prefixes and account for CRC size, not new wire formats.
+
+The loss trial uses an estimated rate, normalized squared angular error,
+squared excess and a width cost. Width is fixed during each run; the
+cost compares configurations, not a gradient. 400 Adam updates on train
+only. Challenge means: 123.575 B unchanged, 127.28 B tuned, 194.63 B
+reduced. Corrections erased the narrower model's theoretical savings.
+
+SZ3 and ZFP operate on 153 projected float components independently per
+pose, at .24975 degrees in radians divided by sqrt(3). No .25 degree
+violations on either set. Holdout maxima .229 and .080 degrees, median
+Python/native calls ~96/16 and ~4/4 us respectively. Includes library
+headers and 32 B outer cost, excludes projecting and reconstructing
+rotations. Not equivalent CPU timings to the full Unity benchmark.
+
+## Final gate
+
+Freeze Adaptive with the original Linear128 weights. Export Blind (three
+additional clips) only now. Run the Player with labels `blind` and
+`limits`. The latter writes its results to the Player log. The budget
+checks use fully independent frames and verify every accepted decode.
+All counts refer to codec calls, not network loss.
+
+| Input | Frames | Adaptive min / mean / max B | Mean / peak deg | Adaptive at 128 B | FitBudget at 128 B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Holdout | 5,920 | 117 / 126.125 / 145 | .08291 / .24975 | 3,979 | 4,241 |
+| Challenge | 2,167 | 117 / 123.575 / 141 | .07684 / .24975 | 1,677 | 1,756 |
+| Blind | 2,355 | 117 / 118.363 / 127 | .07092 / .24952 | 2,355 | 2,355 |
+
+At .25 degrees, full-buffer Adaptive: 10,442 frames, 123.845 B
+weighted mean (85.33% smaller than 844 B), 59.45 kbps at 60 Hz excluding
+transport, .07895 degree mean, zero violations, zero steady managed
+allocation in the measured loop. Blind median 47.3/16.0 us; P95 66.3/21.0 us.
+Mean / worst hand and foot endpoint distance on Blind: 1.15 / 4.40 mm.
+Hips used a synthetic transform. Blind compact/1 Linear128 had 45 joint
+errors over .25 degrees. Separate synthetic stress reached 256 B, not 145.
+
+At .1 degrees Adaptive averaged 144.924, 140.732 and 134.717 B
+respectively. Peaks were below .1; FitBudget accepted only 25, 11 and
+89 frames at 128 B. Reject the 112 B stretch target for this setup.
+Provision MaxPacketSize for all valid inputs; a 128 B mean is not a
+reservation. No model or thresholds changed after opening Blind.
+
+Regression runs: Verify.Run (21 original models plus two local trials),
+ComparePose.Run (10 adaptive controls), VerifyVectors.Run,
+VerifyVectors.Linear, Windows Mono Player, two hardware DX11 adapters
+and the integration checks above. Reproducible measurements require
+local clips and generated models. No automatic release, remote upload,
+Quest, IL2CPP or live VRChat testing.

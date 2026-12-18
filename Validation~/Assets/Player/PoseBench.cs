@@ -194,13 +194,18 @@ public sealed class PoseBench
     public static void Run(TNMCModel[] models, GameObject prefab, string root, string label)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        var model = models.Single(m => m.name == "Linear128");
+        if (label == "limits")
+        {
+            BoundedProbe.Limits(model, root);
+            return;
+        }
         using var log = File.CreateText(Path.Combine(root, label + ".csv"));
         using var perBone = File.CreateText(Path.Combine(root, label + "-bones.csv"));
         log.WriteLine("set,model,frames,min,mean,p95,p99,max,saved,above128,mae,rmse,deg95,deg99,peak,above025,rootPeak,mm,mmPeak,staticJitter,enc,enc95,enc99,encPeak,dec,dec95,dec99,decPeak,gc,kbps30,kbps60,kbps90,kbps120");
         perBone.WriteLine("set,model,joint,maxDegrees");
         var rig = UnityEngine.Object.Instantiate(prefab).GetComponent<Animator>();
         rig.Rebind();
-        var model = models.Single(m => m.name == "Linear128");
         var legacy = models.Single(m => m.name == "Adaptive128");
         int n = model.JointCount;
         TNMCSchema Standard(TNMCField field) => new TNMCSchema(DecoderTarget.Gpu,
@@ -223,6 +228,9 @@ public sealed class PoseBench
             new PoseBench("smallest", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Smallest),
             new PoseBench("auto", model, TNMCSchema.BoundedPose(model.VectorModel), PoseSearch.Adaptive)
         };
+        if (label == "trial")
+            cases = cases.Concat(models.Where(m => m.name.StartsWith("Trial")).Select(m =>
+                new PoseBench(m.name, m, TNMCSchema.BoundedPose(m.VectorModel), PoseSearch.Adaptive))).ToArray();
         string[] sets = label == "blind" ? new[] { "blind" } :
             new[] { "holdout", "challenge", "still", "micro", "fingers", "cut" };
         var source = Read(root, sets[0], model);

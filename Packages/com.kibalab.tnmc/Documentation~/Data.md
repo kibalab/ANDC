@@ -345,6 +345,10 @@ zero, the destination is unchanged and the caller must not send stale data.
 On the component, zero **Packet Limit** means use the supplied buffer length.
 Check **Rejected Frames**. A 51-joint preset may require 857 bytes for
 an entire raw frame, not 128. Ordinary timestamps and routing are external.
+For example, in the [bounded study](../../../Validation~/Hybrid.md#final-gate),
+even FitBudget accepted only 4,241 of 5,920 holdout frames at 128 B and
+.25 degrees. Allocate MaxPacketSize for uninterrupted output, including
+the transport's separate overhead. Do not pad the transmitted array.
 
 Adaptive chooses a single profile from current latent amplitudes and
 decoder weights, using Standard for nonlinear models. FitBudget retries

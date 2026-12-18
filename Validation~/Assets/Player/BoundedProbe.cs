@@ -21,6 +21,62 @@ public static class BoundedProbe
         BitConverter.GetBytes(~crc).CopyTo(packet, n - 4);
     }
 
+    public static void Limits(TNMCModel model, string root)
+    {
+        foreach (string split in new[] { "holdout", "challenge", "blind" })
+        {
+            var data = PoseBench.Read(root, split, model);
+            int count = data.Length / model.JointCount;
+            foreach (float tolerance in new[] { .25f, .10f })
+            {
+                var schema = TNMCSchema.BoundedPose(model.VectorModel, tolerance);
+                var source = new TNMCFrame(schema);
+                var destination = new TNMCFrame(schema);
+                var tx = new TNMCStream(schema);
+                var rx = new TNMCStream(schema);
+                var packet = new byte[schema.MaxPacketSize];
+                int sum = 0, fit = 0, adaptive = 0, largest = 0;
+                float peak = 0;
+                Check(source.TrySet(0, Vector3.zero) && source.TrySet(1, Quaternion.identity));
+                for (int i = 0; i < count; i++)
+                {
+                    var pose = data.AsSpan(i * model.JointCount, model.JointCount);
+                    Check(source.TrySetArray<Quaternion>(2, pose));
+                    tx.Search = PoseSearch.Adaptive;
+                    Check(tx.TryEncode(source, packet, out int n));
+                    sum += n;
+                    largest = Math.Max(largest, n);
+                    if (n <= 128) adaptive++;
+                    for (int pass = 0; pass < 2; pass++)
+                    {
+                        if (pass == 1)
+                        {
+                            tx.Search = PoseSearch.FitBudget;
+                            if (!tx.TryEncode(source, packet, 0, 128, out n))
+                            {
+                                Check(n == 0);
+                                continue;
+                            }
+                            Check(n <= 128);
+                            fit++;
+                        }
+                        Check(rx.TryDecode(packet, n, destination));
+                        Check(destination.TryGetArray<Quaternion>(2, out var result));
+                        for (int j = 0; j < pose.Length; j++)
+                        {
+                            var d = Quaternion.Inverse(result[j]) * pose[j];
+                            float angle = 2 * Mathf.Rad2Deg * Mathf.Atan2(new Vector3(d.x,d.y,d.z).magnitude, Mathf.Abs(d.w));
+                            Check(angle <= tolerance);
+                            peak = Mathf.Max(peak, angle);
+                        }
+                    }
+                }
+                Check(fit >= adaptive);
+                Debug.Log($"TNMC HYBRID {split} tolerance={tolerance} frames={count} mean={sum/(double)count:F3} max={largest} peak={peak:F6} adaptive128={adaptive} fit128={fit}");
+            }
+        }
+    }
+
     public static void Run(TNMCVectorModel model, Quaternion[] pose)
     {
         var schema = TNMCSchema.BoundedPose(model);

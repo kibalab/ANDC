@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using K13A.TNMC;
 using UnityEngine;
@@ -15,6 +16,8 @@ public static class CostProbe
     public static void Run(TNMCModel[] models, string results)
     {
         KernelProbe.Run(results);
+        var linear = models.Single(m => m.name == "Linear128");
+        foreach (string split in new[] { "train", "holdout", "challenge" }) Export(linear, split, results);
         using var file = new BinaryReader(File.OpenRead(Path.Combine(results, "holdout.tnposes")));
         if (file.ReadUInt32() != 0x31504e54) throw new InvalidDataException("Expected TNP1");
         byte[] ids = file.ReadBytes(file.ReadInt32());
@@ -32,6 +35,25 @@ public static class CostProbe
                 Measure(model, source, results, "Bounded");
                 Measure(model, source, results, "Stress");
             }
+        }
+    }
+
+    private static void Export(TNMCModel model, string split, string results)
+    {
+        var poses = PoseBench.Read(results, split, model);
+        var schema = TNMCSchema.BoundedPose(model.VectorModel);
+        var tx = new TNMCStream(schema);
+        var frame = new TNMCFrame(schema);
+        var packet = new byte[schema.MaxPacketSize];
+        using var file = new BinaryWriter(File.Create(Path.Combine(results, split + ".packets")));
+        frame.TrySet(0, Vector3.zero);
+        frame.TrySet(1, Quaternion.identity);
+        for (int p = 0; p < poses.Length; p += model.JointCount)
+        {
+            if (!frame.TrySetArray<Quaternion>(2, poses.AsSpan(p, model.JointCount)) ||
+                !tx.TryEncode(frame, packet, out int size)) throw new Exception("Packet export");
+            file.Write((ushort)size);
+            file.Write(packet, 0, size);
         }
     }
 
