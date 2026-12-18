@@ -27,6 +27,17 @@ public static class Fixture
         Debug.Log("TNMC exported " + clips.Length + " independent clips.");
     }
 
+    public static void ExportChallenge() => ExportSet("Challenge");
+    public static void ExportBlind() => ExportSet("Blind");
+
+    private static void ExportSet(string group)
+    {
+        var clips = Clips("Assets/Fixtures/" + group);
+        if (clips.Length == 0) throw new InvalidDataException("No Humanoid clips: " + group);
+        PoseExporter.Export(Rig, clips, 30, "Results/" + group.ToLowerInvariant() + ".tnposes");
+        Debug.Log($"TNMC HYBRID {group} clips={clips.Length}");
+    }
+
     public static void Export()
     {
         var clips = Clips();

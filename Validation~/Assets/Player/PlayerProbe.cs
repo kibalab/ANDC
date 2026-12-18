@@ -19,6 +19,13 @@ public sealed class PlayerProbe : MonoBehaviour
         try
         {
             var args = Environment.GetCommandLineArgs();
+            int study = Array.IndexOf(args, "-tnmcStudy");
+            if (study >= 0)
+            {
+                PoseBench.Run(models, rig, args[study + 1], args[study + 2]);
+                Application.Quit(0);
+                return;
+            }
             int index = Array.IndexOf(args, "-tnmcBenchmark");
             if (index >= 0)
             {
