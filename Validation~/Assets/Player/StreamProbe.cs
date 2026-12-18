@@ -15,7 +15,6 @@ public sealed class StreamProbe : MonoBehaviour
     {
         public readonly Transform Hips;
         public readonly Transform[] Joints;
-        private readonly Transform[] _markers = new Transform[21];
 
         public Rig(Animator animator, TNMCModel model)
         {
@@ -23,20 +22,7 @@ public sealed class StreamProbe : MonoBehaviour
             Joints = new Transform[model.JointCount];
             for (int i = 0; i < Joints.Length; i++)
                 Joints[i] = animator.GetBoneTransform(model.Joint(i));
-            for (int i = 0; i < _markers.Length; i++)
-                _markers[i] = animator.GetBoneTransform((HumanBodyBones)i);
-            Hips = _markers[0];
-        }
-
-        public void WriteMarkers(BinaryWriter writer)
-        {
-            foreach (var marker in _markers)
-            {
-                var v = marker.position;
-                writer.Write(v.x);
-                writer.Write(v.y);
-                writer.Write(v.z);
-            }
+            Hips = animator.GetBoneTransform(HumanBodyBones.Hips);
         }
     }
 
@@ -135,8 +121,6 @@ public sealed class StreamProbe : MonoBehaviour
         _writer.Write(size);
         _writer.Write(received);
         _writer.Write(_packet, 0, size);
-        _source.WriteMarkers(_writer);
-        _target.WriteMarkers(_writer);
     }
 
     private void Update()

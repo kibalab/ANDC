@@ -13,26 +13,23 @@ From the repository root run:
 python Validation~/stream.py --fps 60
 ```
 
-Use Python 3.10+ and an ANSI terminal with Unicode block and Braille glyphs.
-For a wide recording use about 146 columns by 43 rows. A taller 80-column
-terminal stacks the packet view below the rigs. Space freezes only the
-display, R resets the counters and Q quits. Use `--seconds 30` to end a run
-automatically. The supported target rates are 30, 60, 90 and 120 Hz.
+Use Python 3.10+ and an ANSI terminal of at least 64 columns by 13 rows.
+Space freezes only the display, R resets the counters and Q quits, leaving
+the overall results in the terminal. Use `--seconds 30` to end a run
+automatically. Supported target rates are 30, 60, 90 and 120 Hz.
+Redirected output contains only the final summary unless you use `--live`.
+Set `NO_COLOR=1` to disable color.
 
 The Player loops the development clip through independent BoundedPose
 encoder and decoder instances, including Hips and the 51 model joints.
-Both rigs use the same projected view. The terminal displays 21 body
-markers per rig, the latest packet prefix in hex and five seconds of history.
-HDR includes the control byte. POSE includes the latent and any residuals.
-The full compressed packet includes CRC32. The terminal verifies the CRC
-again on receipt. No video encoder, TSMP transport or external server is used.
+The decoded pose is applied to a second rig. The terminal verifies the
+packet CRC32 independently. No TSMP transport or video encoder is involved.
 
-Rates, median CPU codec times and rotation statistics use the last second.
-The decoded count and frames over the .25 degree bound are cumulative.
-Times exclude animation, applying the pose and terminal display. The rates
-exclude the localhost telemetry used to draw the TUI. The display refreshes
-at up to 24 Hz, separately from the codec. Inspect `Results/stream.log` for
-Player errors.
+Live timings, average frame sizes, bitrates and joint errors use the last
+second and refresh five times per second. The decoded count and frames
+over the 0.25 degree bound are cumulative. Times exclude animation, pose
+application and terminal display. Packet sizes include CRC32 but exclude
+localhost telemetry. Inspect `Results/stream.log` for Player errors.
 
 ## Reproduce
 
