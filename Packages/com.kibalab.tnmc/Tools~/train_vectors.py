@@ -37,12 +37,15 @@ def main():
     p.add_argument("output", type=Path)
     p.add_argument("--test", type=Path, required=True)
     p.add_argument("--rotations", action="store_true")
+    p.add_argument("--linear", action="store_true", help="Use the closed-form rotation model without quadratic terms")
     p.add_argument("--bytes", type=int, default=32)
     p.add_argument("--rank", type=int, default=128)
     p.add_argument("--steps", type=int, default=1500)
     p.add_argument("--tolerance", type=float, required=True)
     p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     args = p.parse_args()
+    if args.linear and not args.rotations:
+        p.error("The linear preset is calibrated for rotations; use --rotations")
     if args.output.suffix != ".tnv" or args.data.resolve() == args.test.resolve():
         p.error("Supply an independent evaluation file and a .tnv output")
     if args.bytes % 4 or not 4 <= args.bytes <= 200 or args.rank % 4 or not 4 <= args.rank <= 128:
@@ -62,7 +65,14 @@ def main():
         test = project(test, reference)
     if train.std(0, unbiased=False).max() <= 1e-7:
         p.error("Use varying training data")
-    model = AdaptiveAutoencoder(train, args.bytes + 32, 0, args.rank).to(args.device)
+    model = AdaptiveAutoencoder(train, args.bytes + 32, 0, args.rank, args.linear)
+    if not args.linear:
+        fit(model, train, args)
+    export(model.cpu().eval(), train, test, args, reference)
+
+
+def fit(model, train, args):
+    model.to(args.device)
     train = train.to(args.device)
     optimizer = torch.optim.Adam(model.parameters(), lr=0.00002)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.steps)
@@ -75,8 +85,10 @@ def main():
         loss.backward()
         optimizer.step()
         scheduler.step()
+
+
+def export(model, train, test, args, reference):
     with torch.no_grad():
-        model = model.cpu().eval()
         k = model.encoder.out_features
         blob = bytearray(struct.pack("<4sIII", b"TNV3", train.shape[1], k, int(args.rotations)))
         blob.extend(model.layout[1:])
@@ -85,7 +97,7 @@ def main():
         for layer, b in ((model.encoder, bias), (model.decoder, model.decoder.bias)):
             a = torch.cat((b[:, None], layer.weight), dim=1)
             if not (a.abs() < 10000).all():
-                p.error("Divergent weights or excessive input scale")
+                raise ValueError("Divergent weights or excessive input scale")
             blob.extend(a.numpy().astype("<f4").tobytes())
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_bytes(blob)

@@ -129,6 +129,7 @@ def main():
     size.add_argument("--latent", type=int, choices=range(4, 129, 4), help="Legacy TNM1 latent width")
     size.add_argument("--packet-bytes", type=int, default=96, help="TNM2 packet ceiling including corrections")
     parser.add_argument("--corrections", type=int, choices=range(9))
+    parser.add_argument("--linear", action="store_true", help="Fit a motion basis without the quadratic decoder or gradient steps")
     parser.add_argument("--steps", type=int, default=3000)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     args = parser.parse_args()
@@ -141,8 +142,8 @@ def main():
     train = project(q, reference)
     if (args.latent and args.latent >= train.shape[1]) or train.var(0, unbiased=False).max() < 1e-7:
         parser.error("Training requires motion and a bottleneck narrower than the input")
-    if args.latent and args.corrections is not None:
-        parser.error("Corrections require TNM2")
+    if args.latent and (args.corrections is not None or args.linear):
+        parser.error("Corrections and linear models require TNM2")
     corrections = 0 if args.latent else (1 if args.corrections is None else args.corrections)
     if len(ids) < 2 or corrections > len(ids):
         parser.error("Use at least two non-Hips joints and no more correction slots than joints")
@@ -157,8 +158,19 @@ def main():
         model = Autoencoder(train, args.latent)
         packet = 32 + args.latent
     else:
-        model = AdaptiveAutoencoder(train, args.packet_bytes, corrections)
+        model = AdaptiveAutoencoder(train, args.packet_bytes, corrections, linear=args.linear)
         packet = model.base_bytes + 4 * corrections
+    if not args.linear:
+        fit(model, train, args)
+    model = model.cpu().eval()
+    save(model, args.output, ids, reference)
+    print(f"train frames={len(train)} joints={len(ids)} latent={model.encoder.out_features} max packet={packet} bytes")
+    if args.test:
+        print(f"test frames={len(test)}")
+        evaluate(model, test, packet, corrections)
+
+
+def fit(model, train, args):
     model = model.to(args.device)
     train = train.to(args.device)
     rate = 0.001 if args.latent else 0.00002
@@ -173,12 +185,6 @@ def main():
         loss.backward()
         optimizer.step()
         schedule.step()
-    model = model.cpu().eval()
-    save(model, args.output, ids, reference)
-    print(f"train frames={len(train)} joints={len(ids)} latent={model.encoder.out_features} max packet={packet} bytes")
-    if args.test:
-        print(f"test frames={len(test)}")
-        evaluate(model, test, packet, corrections)
 
 
 if __name__ == "__main__":
