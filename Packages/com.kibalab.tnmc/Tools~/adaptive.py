@@ -18,13 +18,13 @@ def allocate(sigma, body_bytes):
 
 
 class AdaptiveAutoencoder(nn.Module):
-    def __init__(self, x, packet_bytes, corrections):
+    def __init__(self, x, packet_bytes, corrections, rank_limit=None):
         super().__init__()
         self.register_buffer("center", x.mean(0))
         centered = x - self.center
         values, axes = torch.linalg.eigh(centered.T @ centered / len(x))
         sigma = values.flip(0).clamp_min(0).sqrt()
-        widths = allocate(sigma, packet_bytes - 32 - 4 * corrections)
+        widths = allocate(sigma[:rank_limit], packet_bytes - 32 - 4 * corrections)
         self.layout = bytes([corrections, *widths.tolist()])
         k = 4 * len(widths)
         self.base_bytes = 32 + (int(widths.sum()) * 4 + 8 * ((k + 15) // 16) + 31) // 32 * 4

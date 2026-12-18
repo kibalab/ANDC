@@ -15,13 +15,11 @@ namespace K13A.TNMC
             return steps;
         }
 
-        internal static void Encode(byte[] packet, TNMCModel model, float[] latent)
+        internal static void Encode(byte[] packet, int cursor, int length, byte[] widths, float[] latent)
         {
-            int k = model.LatentSize;
-            int cursor = TNMCCodec.PrefixSize;
+            int k = widths.Length * 4;
             int bit = (cursor + (k + 15) / 16) * 8;
-            byte[] widths = model.Widths;
-            Array.Clear(packet, cursor, model.PacketSize - cursor);
+            Array.Clear(packet, cursor, length);
             for (int start = 0; start < k; start += 16)
             {
                 int end = Math.Min(start + 16, k);
@@ -53,14 +51,13 @@ namespace K13A.TNMC
             }
         }
 
-        internal static bool TryDecode(byte[] packet, TNMCModel model, float[] latent)
+        internal static bool TryDecode(byte[] packet, int offset, byte[] widths, float[] latent)
         {
-            int k = model.LatentSize;
-            int bit = (TNMCCodec.PrefixSize + (k + 15) / 16) * 8;
-            byte[] widths = model.Widths;
+            int k = widths.Length * 4;
+            int bit = (offset + (k + 15) / 16) * 8;
             for (int i = 0; i < k; i++)
             {
-                int exponent = packet[TNMCCodec.PrefixSize + i / 16];
+                int exponent = packet[offset + i / 16];
                 if (exponent == 0) return false;
                 int bits = widths[i / 4];
                 int mask = (1 << bits) - 1;

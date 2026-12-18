@@ -3,18 +3,22 @@ using System.Runtime.CompilerServices;
 
 namespace K13A.TNMC
 {
-    public enum BlockMode : byte { Raw, Constant, Packed, IntegerRange, Palette, Sparse, Runs, Delta, Lz4 }
+    public enum BlockMode : byte { Raw, Constant, Packed, IntegerRange, Palette, Sparse, Runs, Delta, Lz4, Neural }
 
     internal sealed class BlockCodec
     {
         private readonly DecoderTarget _target;
         private readonly int[] _palette = new int[16];
         private readonly LzBlock _lz;
+        private readonly VectorPredictor[] _predictors;
 
-        internal BlockCodec(DecoderTarget target)
+        internal BlockCodec(TNMCSchema schema)
         {
-            _target = target;
-            if (target == DecoderTarget.Cpu) _lz = new LzBlock();
+            _target = schema.Target;
+            if (_target == DecoderTarget.Cpu) _lz = new LzBlock();
+            _predictors = new VectorPredictor[schema.Columns];
+            foreach (var layout in schema.Fields)
+                if (layout.Field.model) _predictors[layout.Column] = new VectorPredictor(layout.Field);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -111,6 +115,16 @@ namespace K13A.TNMC
                 int rle = runs * (stride + 2);
                 if (cpu && rle < best) { mode = BlockMode.Runs; best = rle; }
             }
+            var predictor = _predictors[l.Column];
+            if (predictor != null && length == l.Size)
+            {
+                int compressed = predictor.Encode(data, start, packet, p, Math.Min(packedSize, best) - 1);
+                if (compressed > 0)
+                {
+                    packet[tag] = (byte)BlockMode.Neural;
+                    return p + compressed;
+                }
+            }
             if (packedSize < best)
             {
                 int bit = p * 8;
@@ -193,7 +207,7 @@ namespace K13A.TNMC
             int length = Wire.U16(packet, p + 1);
             p += 3;
             if (length > l.Size || length % l.Stride != 0 || end - p > length) return false;
-            if (_target != DecoderTarget.Cpu && mode > BlockMode.Sparse ||
+            if (_target != DecoderTarget.Cpu && mode > BlockMode.Sparse && mode != BlockMode.Neural ||
                 _target == DecoderTarget.Portable && mode == BlockMode.Sparse) return false;
             int count = length / l.Stride;
             int start = l.Offset;
@@ -280,6 +294,11 @@ namespace K13A.TNMC
                 }
                 case BlockMode.Lz4:
                     if (!LzBlock.Decode(packet, p, end, data, start, length)) return false;
+                    break;
+                case BlockMode.Neural:
+                    var predictor = _predictors[l.Column];
+                    if (predictor == null || length != l.Size || !predictor.Decode(packet, p, end, data, start))
+                        return false;
                     break;
                 default: return false;
             }

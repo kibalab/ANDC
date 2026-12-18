@@ -61,7 +61,7 @@ namespace K13A.TNMC
             Dense(_basis, _model.Encoder, _latent, k);
             if (adaptive)
             {
-                AdaptiveLatent.Encode(packet, _model, _latent);
+                AdaptiveLatent.Encode(packet, PrefixSize, _model.PacketSize - PrefixSize, _model.Widths, _latent);
                 int count = WriteCorrections(rotations, packet);
                 packet[3] = (byte)count;
                 bytesWritten = _model.BasePacketSize + 4 * count;
@@ -106,7 +106,7 @@ namespace K13A.TNMC
                 if (end > length || (length != end && length != _model.PacketSize)) return false;
                 for (int i = end; i < length; i++)
                     if (packet[i] != 0) return false;
-                if (!AdaptiveLatent.TryDecode(packet, _model, _latent)) return false;
+                if (!AdaptiveLatent.TryDecode(packet, PrefixSize, _model.Widths, _latent)) return false;
             }
             else
             {
@@ -128,7 +128,7 @@ namespace K13A.TNMC
             return true;
         }
 
-        private static void Dense(float[] input, float[] weights, float[] output, int rows)
+        internal static void Dense(float[] input, float[] weights, float[] output, int rows)
         {
             int cursor = 0;
             int stop = input.Length & ~3;
@@ -213,13 +213,13 @@ namespace K13A.TNMC
 
         private static float Range(int band) => band == 0 ? 1f / 64 : band == 1 ? 1f / 8 : band == 2 ? 0.5f : 4f;
 
-        private static Vector3 Project(Quaternion q)
+        internal static Vector3 Project(Quaternion q)
         {
             q = Canonical(q);
             return new Vector3(q.x, q.y, q.z) * (4f / (1f + q.w));
         }
 
-        private static Quaternion Unproject(Vector3 v)
+        internal static Quaternion Unproject(Vector3 v)
         {
             v *= 0.25f;
             float s = v.sqrMagnitude;

@@ -70,7 +70,7 @@ namespace K13A.TNMC.Editor
             ctx.SetMainObject(model);
         }
 
-        private static float[] ReadWeights(BinaryReader reader, int count)
+        internal static float[] ReadWeights(BinaryReader reader, int count)
         {
             var weights = new float[count];
             for (int i = 0; i < count; i++)

@@ -16,7 +16,7 @@ namespace K13A.TNMC
             _schema = schema ?? throw new ArgumentNullException(nameof(schema));
             _scratch = new TNMCFrame(schema);
             _packet = new byte[schema.MaxPacketSize];
-            _blocks = new BlockCodec(schema.Target);
+            _blocks = new BlockCodec(schema);
             Wire.Put32(_packet, 0, Magic);
             Wire.Put32(_packet, 4, (uint)schema.Fingerprint);
             Wire.Put32(_packet, 8, (uint)(schema.Fingerprint >> 32));

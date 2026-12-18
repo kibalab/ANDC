@@ -27,6 +27,7 @@ namespace K13A.TNMC
         public float maximum;
         public float tolerance;
         public int bits;
+        public TNMCVectorModel model;
 
         public TNMCField(string key, FieldType type, int capacity = 1)
         {
@@ -38,6 +39,7 @@ namespace K13A.TNMC
             maximum = 1;
             tolerance = 0.001f;
             bits = 12;
+            model = null;
         }
     }
 
@@ -168,6 +170,14 @@ namespace K13A.TNMC
                     writer.Write(f.maximum);
                 }
                 if (f.policy == CompressionPolicy.ErrorBounded) writer.Write(f.tolerance);
+                if (f.model)
+                {
+                    if (target == DecoderTarget.Portable || f.policy != CompressionPolicy.ErrorBounded ||
+                        f.type < FieldType.Float32Array || f.type > FieldType.QuaternionArray ||
+                        f.model.Rotations != (f.type == FieldType.QuaternionArray) || f.model.InputBytes != layout.Size)
+                        throw new ArgumentException("Use a matching, error-bounded vector model and CPU or GPU target: " + f.key);
+                    writer.Write(f.model.Fingerprint);
+                }
             }
             MaxPacketSize = TNMCStream.Overhead + (Count + 7) / 8 + (RawFixedBits + 7) / 8 + variableBytes;
             if (MaxPacketSize > ushort.MaxValue)

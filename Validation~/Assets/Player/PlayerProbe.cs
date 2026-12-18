@@ -12,6 +12,7 @@ public sealed class PlayerProbe : MonoBehaviour
     public TNMCModel[] models;
     public Shader shader;
     public Shader dataShader;
+    public TNMCVectorModel lights;
 
     private void Start()
     {
@@ -19,6 +20,12 @@ public sealed class PlayerProbe : MonoBehaviour
         {
             DataProbe.Run();
             GpuProbe.Run(dataShader);
+            if (lights)
+            {
+                using var probe = new NeuralProbe(dataShader, lights);
+                probe.Lights();
+                probe.Report();
+            }
             foreach (var model in models) Exercise(model);
             Application.Quit(0);
         }
