@@ -18,6 +18,14 @@ public sealed class PlayerProbe : MonoBehaviour
     {
         try
         {
+            var args = Environment.GetCommandLineArgs();
+            int index = Array.IndexOf(args, "-tnmcBenchmark");
+            if (index >= 0)
+            {
+                CostProbe.Run(models, args[index + 1]);
+                Application.Quit(0);
+                return;
+            }
             DataProbe.Run();
             RateProbe.Run();
             GpuProbe.Run(dataShader);
