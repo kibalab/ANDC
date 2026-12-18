@@ -11,12 +11,14 @@ public sealed class PlayerProbe : MonoBehaviour
     public AnimationClip clip;
     public TNMCModel[] models;
     public Shader shader;
+    public Shader dataShader;
 
     private void Start()
     {
         try
         {
             DataProbe.Run();
+            GpuProbe.Run(dataShader);
             foreach (var model in models) Exercise(model);
             Application.Quit(0);
         }

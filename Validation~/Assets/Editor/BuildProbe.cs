@@ -19,6 +19,7 @@ public static class BuildProbe
             .Select(id => AssetDatabase.LoadAssetAtPath<TNMCModel>(AssetDatabase.GUIDToAssetPath(id)))
             .OrderBy(m => m.name).ToArray();
         probe.shader = Shader.Find("TNMC/Decode Pose");
+        probe.dataShader = Shader.Find("TNMC/Read Field");
         if (probe.models.Length == 0 || !probe.shader || !probe.rig) throw new InvalidDataException("Missing validation input");
         const string path = "Assets/Generated/Probe.unity";
         if (!EditorSceneManager.SaveScene(scene, path)) throw new IOException("Could not save probe");

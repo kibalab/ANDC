@@ -18,6 +18,7 @@ public static class Verify
     public static void Run()
     {
         DataProbe.Run();
+        GpuProbe.Run(Shader.Find("TNMC/Read Field"));
         var shader = Shader.Find("TNMC/Decode Pose");
         Check(shader && shader.isSupported, "decoder shader");
         var material = new Material(shader);
