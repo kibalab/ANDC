@@ -36,7 +36,9 @@ namespace K13A.TNMC
             if (!layout.Lossy) return;
             double limit = layout.Field.policy == CompressionPolicy.ErrorBounded
                 ? layout.Field.tolerance : double.PositiveInfinity;
-            int stride = layout.Scalar == FieldType.Quaternion ? 16 : 4;
+            bool norm = layout.Field.metric == ErrorMetric.Euclidean;
+            int stride = layout.Scalar == FieldType.Quaternion ? 16 : norm ?
+                (layout.Field.type == FieldType.Float32Array ? before.Length : layout.Stride) : 4;
             for (int p = 0; p < before.Length; p += stride)
             {
                 var a = before.Slice(p, stride);
@@ -44,13 +46,28 @@ namespace K13A.TNMC
                 double error = 0;
                 if (!a.SequenceEqual(b))
                 {
-                    if (stride == 16)
+                    if (layout.Scalar == FieldType.Quaternion)
                     {
                         var delta = Quaternion.Inverse(MemoryMarshal.Read<Quaternion>(a)) * MemoryMarshal.Read<Quaternion>(b);
                         float sin = Mathf.Sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
                         error = 2f * Mathf.Rad2Deg * Mathf.Atan2(sin, Mathf.Abs(delta.w));
                     }
-                    else error = Math.Abs((double)MemoryMarshal.Read<float>(a) - MemoryMarshal.Read<float>(b));
+                    else if (norm)
+                    {
+                        for (int c = 0; c < stride; c += 4)
+                        {
+                            double delta = (double)MemoryMarshal.Read<float>(a.Slice(c)) - MemoryMarshal.Read<float>(b.Slice(c));
+                            error += delta * delta;
+                        }
+                        error = Math.Sqrt(error);
+                    }
+                    else
+                    {
+                        double v = MemoryMarshal.Read<float>(a);
+                        error = Math.Abs(v - MemoryMarshal.Read<float>(b));
+                        if (layout.Field.metric == ErrorMetric.Relative && error > 0)
+                            error /= Math.Max(Math.Abs(v), layout.Field.absoluteFloor / (double)layout.Field.tolerance);
+                    }
                 }
                 if (!(error <= limit) || double.IsInfinity(error)) Violations++;
                 _sum += error;

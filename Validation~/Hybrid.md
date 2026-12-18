@@ -108,3 +108,17 @@ FitBudget tries Standard then other feasible profiles until one fits,
 without exceeding the supplied budget. Smallest searches all four,
 including costly cases, and is not the real-time default. Neither means
 every frame fits. Continue with non-pose policies separately.
+
+## Phase 4: non-pose fields
+
+Tested 1,024 frames each with Cpu and Gpu schemas on the CPU reader:
+mean 232.84 B from 520 B. No violations for near-zero relative gain,
+Euclidean points, RGBA, Frobenius matrix error or the lossless matrix
+path. The TRS shape is optional and used only on exact reassembly on
+the sender. Shear used all 16 floats. Also verified 128 bounded neural
+numeric frames, including out-of-range data, and the original mixed
+2,048-frame control (69.98% saved). Portable rejects the new metrics
+because its independent writer does not implement their checks.
+
+Decision: preserve legacy scalar semantics by default. Test actual shader
+and VM paths separately; schema choice alone does not exercise either.

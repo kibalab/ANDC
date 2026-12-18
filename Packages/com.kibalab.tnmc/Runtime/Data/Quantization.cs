@@ -39,7 +39,7 @@ namespace K13A.TNMC
                 if (!(v >= min && v <= max)) return false;
                 uint code = (uint)(((double)v - min) * scale + 0.5);
                 float decoded = min + code * step;
-                if (float.IsInfinity(decoded) || (bounded && Math.Abs((double)v - decoded) > l.Field.tolerance))
+                if (float.IsInfinity(decoded) || (bounded && !(Math.Abs((double)v - decoded) <= l.MaxComponentError(v))))
                     return false;
                 Wire.Pack(packet, ref bit, code, width);
             }

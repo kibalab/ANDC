@@ -14,6 +14,8 @@ namespace K13A.TNMC
 
     public enum CompressionPolicy : byte { Lossless, ErrorBounded, FixedBudget }
 
+    public enum ErrorMetric : byte { Component, Relative, Euclidean }
+
     public enum DecoderTarget : byte { Cpu, Gpu, Portable }
 
     [Serializable]
@@ -26,6 +28,8 @@ namespace K13A.TNMC
         public float minimum;
         public float maximum;
         public float tolerance;
+        public ErrorMetric metric;
+        public float absoluteFloor;
         public int bits;
         public TNMCVectorModel model;
 
@@ -38,6 +42,8 @@ namespace K13A.TNMC
             minimum = 0;
             maximum = 1;
             tolerance = 0.001f;
+            metric = ErrorMetric.Component;
+            absoluteFloor = 0;
             bits = 12;
             model = null;
         }
@@ -49,6 +55,16 @@ namespace K13A.TNMC
         internal readonly FieldType Scalar;
         internal readonly int Offset, Size, Stride, Column, Bits;
         internal bool Variable => Column >= 0;
+        internal int Components => Field.type == FieldType.Float32Array ? Field.capacity : Stride / 4;
+
+        internal double MaxComponentError(float value)
+        {
+            if (Field.metric == ErrorMetric.Relative)
+                return Math.Max(Field.absoluteFloor, Math.Abs((double)value) * Field.tolerance);
+            if (Field.metric == ErrorMetric.Euclidean)
+                return Field.tolerance / Math.Sqrt(Components);
+            return Field.tolerance;
+        }
         internal bool Lossy => Field.policy != CompressionPolicy.Lossless;
 
         internal Layout(TNMCField field, int offset, int column, bool boundedCompact = false)
@@ -93,8 +109,17 @@ namespace K13A.TNMC
                 {
                     if (!(field.tolerance > 0) || float.IsInfinity(field.tolerance))
                         throw new ArgumentException("Invalid tolerance: " + field.key);
+                    double tolerance = field.tolerance;
+                    if (field.metric == ErrorMetric.Relative)
+                    {
+                        double nearest = field.minimum > 0 ? field.minimum : Math.Max(0, -field.maximum);
+                        double scale = Math.Max(Math.Abs(field.minimum), Math.Abs(field.maximum));
+                        tolerance = Math.Max(field.absoluteFloor, tolerance * Math.Max(nearest, scale * .01));
+                    }
+                    if (field.metric == ErrorMetric.Euclidean)
+                        tolerance /= Math.Sqrt(field.type == FieldType.Float32Array ? field.capacity : Stride / 4);
                     double steps = rotation ? 300.0 / field.tolerance :
-                        ((double)field.maximum - field.minimum) / (2 * field.tolerance);
+                        ((double)field.maximum - field.minimum) / (2 * tolerance);
                     int bits = 2;
                     while (bits <= 24 && ((1 << bits) - 1) < steps) bits++;
                     Bits = bits <= 24 ? bits : 32;
@@ -198,6 +223,16 @@ namespace K13A.TNMC
                 if (bounded && f.policy == CompressionPolicy.FixedBudget)
                     throw new ArgumentException("Bounded Compact does not allow budgeted fields.");
                 var layout = new Layout(f, Capacity, Columns, bounded);
+                if (f.metric != ErrorMetric.Component)
+                {
+                    if (target == DecoderTarget.Portable || f.policy != CompressionPolicy.ErrorBounded ||
+                        f.metric > ErrorMetric.Euclidean || layout.Scalar == FieldType.Quaternion ||
+                        (f.metric == ErrorMetric.Relative && !(f.absoluteFloor >= 0 && f.absoluteFloor < float.PositiveInfinity)))
+                        throw new ArgumentException("Choose a bounded numeric CPU or GPU field with a valid error metric: " + f.key);
+                    writer.Write("TNM3/metric/1");
+                    writer.Write((byte)f.metric);
+                    if (f.metric == ErrorMetric.Relative) writer.Write(f.absoluteFloor);
+                }
                 if (compact && layout.Variable && (i != fields.Length - 1 || !f.model))
                     throw new ArgumentException("Compact allows only one variable field: a final, full-length vector model.");
                 Fields[i] = layout;

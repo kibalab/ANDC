@@ -108,8 +108,19 @@ namespace K13A.TNMC.Editor
                     Row("maximum", "Maximum");
                 }
                 if (mode == CompressionPolicy.FixedBudget) Row("bits", "Max Bits / Component");
-                else Row("tolerance", angle ? "Max Error (degrees)" : "Max Error / Component");
+                else
+                {
+                    var metric = (ErrorMetric)field.FindPropertyRelative("metric").intValue;
+                    if (!angle && neural) Row("metric", "Error Metric");
+                    Row("tolerance", angle ? "Max Error (degrees)" :
+                        metric == ErrorMetric.Relative ? "Max Relative Error" :
+                        metric == ErrorMetric.Euclidean ? "Max Distance" : "Max Error / Component");
+                    if (metric == ErrorMetric.Relative && !angle && neural) Row("absoluteFloor", "Absolute Floor");
+                }
             }
+            if (draw && (!neural || mode != CompressionPolicy.ErrorBounded ||
+                         type == FieldType.Quaternion || type == FieldType.QuaternionArray))
+                field.FindPropertyRelative("metric").intValue = 0;
             if (floats && variable && mode == CompressionPolicy.ErrorBounded && neural && !compact)
                 Row("model", "Vector Model");
             else if (draw) field.FindPropertyRelative("model").objectReferenceValue = null;

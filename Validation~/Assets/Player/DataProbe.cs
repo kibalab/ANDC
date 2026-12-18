@@ -24,7 +24,59 @@ public static class DataProbe
         Budgets();
         Controls();
         Compact();
+        Metrics();
         Debug.Log("TNMC DATA PASS");
+    }
+
+    private static void Metrics()
+    {
+        var relative = new TNMCField("gain", FieldType.Float32)
+        {
+            policy = CompressionPolicy.ErrorBounded, metric = ErrorMetric.Relative, minimum = -1, maximum = 1,
+            tolerance = .01f, absoluteFloor = .0001f
+        };
+        var point = new TNMCField("point", FieldType.Vector3Array, 32)
+        {
+            policy = CompressionPolicy.ErrorBounded, metric = ErrorMetric.Euclidean, minimum = -1, maximum = 1
+        };
+        var color = new TNMCField("rgba", FieldType.Float32Array, 4)
+            { policy = CompressionPolicy.ErrorBounded, metric = ErrorMetric.Euclidean };
+        var matrix = new TNMCField("matrix", FieldType.Float32Array, 16)
+            { policy = CompressionPolicy.ErrorBounded, metric = ErrorMetric.Euclidean, minimum = -5, maximum = 5 };
+        foreach (var target in new[] { DecoderTarget.Cpu, DecoderTarget.Gpu })
+        {
+            var schema = new TNMCSchema(target, relative, point, color, matrix,
+                new TNMCField("exact", FieldType.Float32Array, 16));
+            var frame = new TNMCFrame(schema);
+            var read = new TNMCFrame(schema);
+            var analyzer = new TNMCAnalyzer(schema);
+            var wire = new TNMCStream(schema);
+            var packet = new byte[schema.MaxPacketSize];
+            var points = new Vector3[32];
+            for (int i = 0; i < 1024; i++)
+            {
+                float gain = i == 0 ? 0 : Mathf.Sin(i) * (i % 3 == 0 ? .000001f : 1.1f);
+                for (int j = 0; j < points.Length; j++)
+                    points[j] = new Vector3(Mathf.Cos(j+i), Mathf.Sin(i-j), Mathf.Sin(i*j));
+                var tint = new Color(.2345f, .81234f, .00789f, .5f);
+                var transform = Matrix4x4.TRS(points[0], Quaternion.Euler(i, 0, 0), Vector3.one);
+                var exact = Matrix4x4.Translate(points[0]);
+                if ((i & 1) != 0) exact.m01 = .345f;
+                Require(frame.TrySet(0, gain) && frame.TrySetArray(1, points) && frame.TrySetColor(2, tint) &&
+                    frame.TrySetMatrix(3, transform) && frame.TrySetMatrix(4, exact, true), "structured input");
+                Require(frame.Bytes(4).Length == ((i & 1) == 0 ? 40 : 64), "TRS shape");
+                Require(analyzer.Measure(frame) && wire.TryEncode(frame, packet, out int n) &&
+                    wire.TryDecode(packet, n, read), "structured round trip");
+                Require(read.TryGet(0, out float v) && Math.Abs(v - gain) <= Math.Max(.0001f, .01f * Math.Abs(gain)) &&
+                    read.TryGetColor(2, out var c) && ((Vector4)c - (Vector4)tint).magnitude <= .001f &&
+                    read.TryGetMatrix(4, out var value) && value.Equals(exact), "structured error");
+            }
+            for (int i = 0; i < schema.Count; i++) Require(analyzer[i].Violations == 0, "metric violation");
+            Debug.Log($"TNMC DATA metrics {target} PASS {analyzer.MeanPacketBytes:F2} B from {analyzer.SourceBytes/analyzer.Frames} B");
+        }
+        try { _ = new TNMCSchema(DecoderTarget.Portable, relative); }
+        catch (ArgumentException) { return; }
+        throw new Exception("Unexpected portable metric");
     }
 
     private static void Compact()
@@ -74,6 +126,16 @@ public static class DataProbe
             codec.TryDecode(packet, 3, length, dst) && dst.Bytes(0).Length == 512, "compact tensor");
         raw[0] = float.NaN;
         Require(src.TrySetArray(0, raw) && !codec.TryEncode(src, packet, out _), "non-finite tensor");
+        var bounded = TNMCSchema.BoundedCompact(DecoderTarget.Gpu,
+            new TNMCField("lights", FieldType.Float32Array, 128) { policy = CompressionPolicy.ErrorBounded,
+                metric = ErrorMetric.Relative, tolerance = .01f, absoluteFloor = .0001f, model = model });
+        var test = new TNMCAnalyzer(bounded);
+        var input = new TNMCFrame(bounded);
+        for (int i = 0; i < 128; i++)
+        {
+            raw[i] = i % 3 == 0 ? 0 : i / 32f;
+            Require(input.TrySetArray(0, raw) && test.Measure(input) && test[0].Violations == 0, "bounded tensor");
+        }
         Debug.Log("TNMC DATA compact tensor PASS");
     }
 

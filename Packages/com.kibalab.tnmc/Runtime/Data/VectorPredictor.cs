@@ -117,7 +117,11 @@ namespace K13A.TNMC
                     float sin = Mathf.Sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
                     if (2 * Mathf.Rad2Deg * Mathf.Atan2(sin, Mathf.Abs(delta.w)) <= _layout.Field.tolerance) continue;
                 }
-                else if (Math.Abs((double)_features[i] - Wire.Float(data, offset)) <= _layout.Field.tolerance) continue;
+                else
+                {
+                    float value = Wire.Float(data, offset);
+                    if (Math.Abs((double)_features[i] - value) <= _layout.MaxComponentError(value)) continue;
+                }
                 if (bytes + _record > limit) return 0;
                 Wire.Put16(packet, p + bytes, i);
                 if (rotations && _layout.Bits != 32)
