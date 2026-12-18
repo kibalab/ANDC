@@ -16,8 +16,9 @@ guarantee. Do not transmit the same fields again on another behaviour.
    Network ID. Enable Transmit on the sender and Receive on the receiver.
    The two buffers never alias. The field key is `tnmc.data`.
 3. Pick a [data profile](../com.kibalab.tnmc/Documentation~/Data.md).
-   For native C# only, leave Portable Profile empty. For Udon code, choose
-   a Portable profile there. The editor bakes a primitive layout at scene save,
+   Leave **Data Profile** empty for standard native C# packets. Select a
+   Portable profile to read and write values in Udon. For Compact, assign
+   the matching Compact profile on the receiver. The editor bakes a primitive layout at scene save,
    Play Mode and build. Keep the profile and its .meta in source control:
    the component records the asset GUID, not an object reference. Include it
    explicitly when transferring a scene between projects. A missing profile
@@ -88,6 +89,13 @@ avatars or lights, prefer one native encoder and shader readers to running a
 full compression loop for every object in Udon.
 
 ## TSMP shader channels
+
+For TNMC3 Compact, use the Gpu target. The bridge checks the baked schema ID,
+length range and CRC before the callback, but does not run the neural
+network in Udon. In a dynamically configured Unity C# receiver call
+`channel.SetCompactEnvelope(schema)` first. Pass null to return to the
+standard native envelope. Shader access uses the atlas directly, independent
+of the CPU callback.
 
 Enable a shader receive channel on the decoder. Assign the exported Gpu or
 Portable layout to `_TNMCSchema`. Include this file **instead of** directly

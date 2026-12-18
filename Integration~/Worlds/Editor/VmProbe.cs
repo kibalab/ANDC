@@ -258,6 +258,21 @@ public static class VmProbe
         Debug.Log("TNMC VM exact types=15 bytes=" + result.Length);
         Call("ResetReceiveState");
         if (Get<int>("receivedPackets") != 0) throw new Exception("Reset failed");
+        var compact = TNMCSchema.Compact(DecoderTarget.Gpu, 0, new TNMCField("visible", FieldType.Bool));
+        var tiny = new TNMCFrame(compact);
+        var message = new byte[compact.MaxPacketSize];
+        tiny.TrySet(0, true);
+        if (!new TNMCStream(compact).TryEncode(tiny, message, out int length) || length != 13)
+            throw new Exception("Compact schema encode failed");
+        Set("portableLayout", Array.Empty<int>());
+        Set("compactEnvelope", new[] { unchecked((int)compact.Fingerprint), unchecked((int)(compact.Fingerprint >> 32)), 13, 13 });
+        Set("incoming", message);
+        Call("OnTSMPVariableReceived");
+        message[8] ^= 1;
+        Call("OnTSMPVariableReceived");
+        if (Get<int>("receivedPackets") != 1 || Get<int>("invalidPackets") != 1)
+            throw new Exception("Compact CRC or envelope check failed");
+        Debug.Log("TNMC VM compact PASS");
         Debug.Log("TNMC VM PASS client bytes=" + program.ByteCode.Length);
         UnityEngine.Object.DestroyImmediate(backing.gameObject);
     }

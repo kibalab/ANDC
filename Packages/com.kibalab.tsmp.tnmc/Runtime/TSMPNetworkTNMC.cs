@@ -14,6 +14,7 @@ namespace K13A.TSMP.TNMC
         public bool receive = true;
         [HideInInspector] public string portableProfileGuid;
         [HideInInspector] public int[] portableLayout;
+        [HideInInspector] public int[] compactEnvelope;
         [System.NonSerialized] public byte[] readData;
         [System.NonSerialized] public int[] readLengths;
         [System.NonSerialized] public int invalidPackets;
@@ -39,8 +40,8 @@ namespace K13A.TSMP.TNMC
         public override void OnTSMPVariableChanged(uint variableHash)
         {
             if (!receive || !IsTSMPActive() || receiveInterpolation == ReceiveInterpolationMode.None) return;
-            if (incoming == null || incoming.Length < 20 ||
-                (portableLayout != null && portableLayout.Length > 0 ? !DecodePortable() : !ValidEnvelope()))
+            if (incoming == null || (portableLayout != null && portableLayout.Length > 0
+                    ? incoming.Length < 20 || !DecodePortable() : !ValidEnvelope()))
             {
                 invalidPackets++;
                 return;
@@ -54,8 +55,14 @@ namespace K13A.TSMP.TNMC
 
         private bool ValidEnvelope()
         {
-            if (System.BitConverter.ToInt32(incoming, 0) != PortableWire.Magic ||
-                System.BitConverter.ToUInt16(incoming, 12) != incoming.Length) return false;
+            if (compactEnvelope != null && compactEnvelope.Length > 0)
+            {
+                if (compactEnvelope.Length != 4 || incoming.Length < 13 || incoming.Length < compactEnvelope[2] ||
+                    incoming.Length > compactEnvelope[3] || System.BitConverter.ToInt32(incoming, 0) != compactEnvelope[0] ||
+                    System.BitConverter.ToInt32(incoming, 4) != compactEnvelope[1]) return false;
+            }
+            else if (incoming.Length < 20 || System.BitConverter.ToInt32(incoming, 0) != PortableWire.Magic ||
+                     System.BitConverter.ToUInt16(incoming, 12) != incoming.Length) return false;
             _crc = Crc32Runtime.EnsureTable(_crc);
             int end = incoming.Length - 4;
             return Crc32Runtime.Compute(incoming, 0, end, _crc) == System.BitConverter.ToUInt32(incoming, end);
@@ -153,9 +160,25 @@ namespace K13A.TSMP.TNMC
         }
 
 #if !COMPILER_UDONSHARP
+        public void SetCompactEnvelope(TNMCSchema schema)
+        {
+            if (schema == null)
+            {
+                compactEnvelope = System.Array.Empty<int>();
+                return;
+            }
+            if (!schema.IsCompact) throw new System.ArgumentException("Select a Compact schema.");
+            portableLayout = System.Array.Empty<int>();
+            compactEnvelope = new[]
+            {
+                unchecked((int)schema.Fingerprint), unchecked((int)(schema.Fingerprint >> 32)),
+                schema.MinPacketSize, schema.MaxPacketSize
+            };
+        }
+
         public bool TryPublish(TNMCStream stream, TNMCFrame frame, int budget = 65535)
         {
-            if (!transmit || !IsTSMPActive() || stream == null || frame == null || budget < 20) return false;
+            if (!transmit || !IsTSMPActive() || stream == null || frame == null || budget < 0) return false;
             int max = frame.Schema.MaxPacketSize;
             if (_packet == null || _packet.Length < max) _packet = new byte[max];
             if (!stream.TryEncode(frame, _packet, 0, System.Math.Min(max, budget), out int size)) return false;

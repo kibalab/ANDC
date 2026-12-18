@@ -78,6 +78,20 @@ public sealed class BridgeLoopback : MonoBehaviour
         _target = new GameObject("receiver").AddComponent<TSMPNetworkTNMC>();
         _source.receive = false;
         _target.transmit = false;
+        var tiny = TNMCSchema.Compact(DecoderTarget.Gpu, 0, new TNMCField("index", FieldType.Int32));
+        var write = new TNMCFrame(tiny);
+        var read = new TNMCFrame(tiny);
+        var codec = new TNMCStream(tiny);
+        _target.SetCompactEnvelope(tiny);
+        write.TrySet(0, -123);
+        if (!_source.TryPublish(codec, write, 16)) throw new Exception("Compact send failed");
+        _target.incoming = _source.outgoing;
+        _target.OnTSMPVariableChanged(0);
+        if (_target.receivedPackets != 1 || !_target.TryRead(codec, read) ||
+            !read.TryGet(0, out int index) || index != -123) throw new Exception("Compact read failed");
+        _target.SetCompactEnvelope(null);
+        _target.ResetReceiveState();
+        Debug.Log("TNMC BRIDGE compact PASS");
         go.SetActive(true);
         setup.ApplyNow();
         _encoder.autoEncode = false;

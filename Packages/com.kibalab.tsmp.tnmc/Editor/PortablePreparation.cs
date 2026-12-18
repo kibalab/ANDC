@@ -45,7 +45,9 @@ namespace K13A.TSMP.TNMC.Editor
                     throw new BuildFailedException(channel.name + ": Missing TNMC profile " + channel.portableProfileGuid);
                 try
                 {
-                    channel.portableLayout = profile ? PortableLayout.Bake(profile.CreateSchema()) : Array.Empty<int>();
+                    var schema = profile ? profile.CreateSchema() : null;
+                    channel.SetCompactEnvelope(schema != null && schema.IsCompact ? schema : null);
+                    channel.portableLayout = schema != null && !schema.IsCompact ? PortableLayout.Bake(schema) : Array.Empty<int>();
                 }
                 catch (ArgumentException ex)
                 {
