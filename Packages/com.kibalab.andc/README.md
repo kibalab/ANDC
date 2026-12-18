@@ -99,14 +99,17 @@ after animation, as in the sample's LateUpdate.
 ## CPU API
 
 ```csharp
-byte[] packet = new byte[sender.Model.PacketSize];
+byte[] packet = new byte[sender.MaxPacketSize];
 if (sender.TryEncode(packet, out int length))
     receiver.TryApply(packet, length);
 ```
 
-Allocate once and reuse the array. Send only the first `length` bytes for a
-compact packet. For fixed-size transport the original `TryEncode(packet)` and
-`TryApply(packet)` accept the full buffer; unused correction slots are zeroed.
+Allocate once and reuse the array. Recheck `sender.MaxPacketSize` after changing
+the model or layout. Zero means the model or compression settings are invalid.
+Send only the first `length` bytes. Compact packets require the explicit length
+on both calls; the one-argument overloads return false in this mode.
+Only with Compact Layout **off** can you use `TryEncode(packet)` and
+`TryApply(packet)` for fixed-size transport; unused correction slots are zeroed.
 For asynchronous transport, copy or hand off ownership before encoding again.
 A disabled component or invalid packet returns false without applying a partial
 pose. Call Bind() again after editing the bone hierarchy in place.

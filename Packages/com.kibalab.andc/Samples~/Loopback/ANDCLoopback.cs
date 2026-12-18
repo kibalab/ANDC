@@ -6,6 +6,7 @@ public sealed class ANDCLoopback : MonoBehaviour
     public ANDCHumanoid sender;
     public ANDCHumanoid receiver;
     private byte[] _packet;
+    private bool _failed;
 
     private void LateUpdate()
     {
@@ -15,10 +16,16 @@ public sealed class ANDCLoopback : MonoBehaviour
             enabled = false;
             return;
         }
-        if (_packet == null || _packet.Length != sender.Model.PacketSize)
-            _packet = new byte[sender.Model.PacketSize];
-        if (sender.TryEncode(_packet, out int length) && receiver.TryApply(_packet, length)) return;
-        Debug.LogError("ANDC loopback failed. Check the rig and model bone layout.", this);
-        enabled = false;
+        int capacity = sender.MaxPacketSize;
+        if (_packet == null || _packet.Length != capacity)
+            _packet = new byte[capacity];
+        if (sender.TryEncode(_packet, out int length) && receiver.TryApply(_packet, length))
+        {
+            _failed = false;
+            return;
+        }
+        if (!_failed)
+            Debug.LogWarning("ANDC frame skipped. Check the rigs, matching layouts and packet limit.", this);
+        _failed = true;
     }
 }

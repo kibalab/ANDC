@@ -30,19 +30,20 @@ namespace K13A.ANDC.Editor
                 EditorGUILayout.HelpBox("Select a model with a vector decoder.", MessageType.Error);
                 return;
             }
-            if (rig.useCompact && rig.bounded)
+            if (rig.useCompact)
             {
-                if (!(rig.maxDegrees > 0 && rig.maxDegrees <= 180))
+                var schema = rig.CompactSchema;
+                if (schema == null)
                 {
-                    EditorGUILayout.HelpBox("Choose a positive angle up to 180 degrees.", MessageType.Error);
+                    EditorGUILayout.HelpBox(rig.bounded ? "Choose a positive angle up to 180 degrees." :
+                        "Choose a correction threshold between 0 and 180 degrees.", MessageType.Error);
                     return;
                 }
-                var schema = ANDCSchema.BoundedPose(rig.Model.VectorModel, rig.maxDegrees);
                 EditorGUILayout.LabelField("Schema ID", schema.Fingerprint.ToString("X16"));
-                EditorGUILayout.LabelField("Packet Buffer", schema.MaxPacketSize + " B");
-                if (rig.byteBudget > 0 && rig.byteBudget < schema.MinPacketSize)
+                if (rig.bounded && rig.byteBudget > 0 && rig.byteBudget < schema.MinPacketSize)
                     EditorGUILayout.HelpBox("Packet limit is below the minimum packet size.", MessageType.Error);
             }
+            EditorGUILayout.LabelField("Packet Buffer", rig.MaxPacketSize + " B");
             if (!Application.isPlaying) return;
             EditorGUILayout.LabelField("Last Packet", rig.LastEncodedBytes + " B");
             EditorGUILayout.LabelField("Rejected Frames", rig.RejectedFrames.ToString());

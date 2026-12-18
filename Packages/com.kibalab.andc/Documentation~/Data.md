@@ -126,8 +126,11 @@ padded buffer is not a packet.
 For Humanoid motion, assign the same adaptive `.andc` to both
 `ANDCHumanoid` components and enable **Compact Layout**. Match the correction
 threshold. The importer exposes the original weights as a vector subasset;
-the model file and bone order do not change. After `Bind()`, use
-`CompactSchema` for the shader layout. For direct access:
+the model file and bone order do not change. Use `CompactSchema` for the
+shader layout and allocate `sender.MaxPacketSize` bytes. Both are available
+before binding the rig. Pass the exact length from `TryEncode(packet, out int written)`
+to `TryApply(packet, written)`; the single-argument calls are for legacy packets only.
+For direct access:
 
 ```csharp
 var schema = ANDCSchema.CompactPose(model.VectorModel, model.MaxCorrections);
@@ -322,8 +325,10 @@ For v = coordinates / 4 the correction quaternion is
 ## Bounded Compact
 
 Enable **Compact Layout** and **Bounded Error** at both ends. Match the
-model, field order and angular tolerance. Bind the component before reading
-`CompactSchema`. For GPU access, export the matching Gpu schema again.
+model, field order and angular tolerance. Use the component's `MaxPacketSize`,
+not `Model.PacketSize`: a raw fallback can exceed the model's legacy packet
+limit. A smaller explicit byte budget may reject a frame. Skip it and keep
+sending subsequent frames. For GPU access, export the matching Gpu schema again.
 Neither the model file nor older packets change. A v1 receiver cannot
 read v2. Hips position is lossless, Hips rotation uses at least 18 bits
 per stored component, and the final array contains at most 64 rotations.

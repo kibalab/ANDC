@@ -18,12 +18,41 @@ namespace K13A.ANDC
         private ANDCCodec _codec;
         private ANDCStream _stream;
         private ANDCFrame _frame;
-        private float _threshold;
+        private ANDCSchema _compactSchema;
+        private ANDCModel _schemaModel;
+        private float _schemaThreshold;
         private Transform _hips;
         private Transform[] _bones;
         private Quaternion[] _rotations;
 
-        public ANDCSchema CompactSchema => _frame?.Schema;
+        public ANDCSchema CompactSchema
+        {
+            get
+            {
+                if (!useCompact || !model || !model.VectorModel) return null;
+                float threshold = bounded ? maxDegrees : correctionThresholdDegrees;
+                if (!(threshold >= 0 && threshold <= 180) || (bounded && threshold == 0)) return null;
+                if (_compactSchema == null || _schemaModel != model ||
+                    _compactSchema.IsBoundedCompact != bounded || _schemaThreshold != threshold)
+                {
+                    _compactSchema = bounded
+                        ? ANDCSchema.BoundedPose(model.VectorModel, threshold)
+                        : ANDCSchema.CompactPose(model.VectorModel, model.MaxCorrections, threshold);
+                    _schemaModel = model;
+                    _schemaThreshold = threshold;
+                }
+                return _compactSchema;
+            }
+        }
+
+        public int MaxPacketSize
+        {
+            get
+            {
+                if (useCompact) return CompactSchema?.MaxPacketSize ?? 0;
+                return model ? model.PacketSize : 0;
+            }
+        }
         public int LastEncodedBytes { get; private set; }
         public int RejectedFrames { get; private set; }
 
@@ -52,11 +81,8 @@ namespace K13A.ANDC
             _avatar = _animator.avatar;
             if (useCompact)
             {
-                _threshold = bounded ? maxDegrees : correctionThresholdDegrees;
-                if (!model.VectorModel || !(_threshold >= 0 && _threshold <= 180) || (bounded && _threshold == 0))
-                    return false;
-                var schema = bounded ? ANDCSchema.BoundedPose(model.VectorModel, _threshold) :
-                    ANDCSchema.CompactPose(model.VectorModel, model.MaxCorrections, _threshold);
+                var schema = CompactSchema;
+                if (schema == null) return false;
                 _stream = new ANDCStream(schema);
                 _frame = new ANDCFrame(schema);
             }
@@ -67,7 +93,12 @@ namespace K13A.ANDC
         }
 
         public bool TryEncode(byte[] packet)
-            => TryEncode(packet, out _);
+        {
+            if (!useCompact) return TryEncode(packet, out _);
+            LastEncodedBytes = 0;
+            RejectedFrames++;
+            return false;
+        }
 
         public bool TryEncode(byte[] packet, out int bytesWritten)
         {
@@ -95,7 +126,7 @@ namespace K13A.ANDC
             return _codec.TryEncode(_hips.localPosition, _hips.localRotation, _rotations, packet, out bytesWritten);
         }
 
-        public bool TryApply(byte[] packet) => TryApply(packet, packet?.Length ?? 0);
+        public bool TryApply(byte[] packet) => !useCompact && TryApply(packet, packet?.Length ?? 0);
 
         public bool TryApply(byte[] packet, int length)
         {
@@ -119,8 +150,7 @@ namespace K13A.ANDC
         {
             if (!isActiveAndEnabled || !model) return false;
             if (model != _bound || !_animator || _avatar != _animator.avatar || !_hips ||
-                useCompact != (_frame != null) || (useCompact && (bounded != _frame.Schema.IsBoundedCompact ||
-                _threshold != (bounded ? maxDegrees : correctionThresholdDegrees)))) return Bind();
+                useCompact != (_frame != null) || _frame?.Schema != CompactSchema) return Bind();
             for (int i = 0; i < _bones.Length; i++)
                 if (!_bones[i]) return Bind();
             return true;

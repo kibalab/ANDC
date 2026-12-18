@@ -85,7 +85,8 @@ public sealed class PlayerProbe : MonoBehaviour
         graph.Evaluate(0f);
         if (!sender.Bind() || !receiver.Bind()) throw new Exception("Failed to bind the rigs");
 
-        var bytes = new byte[model.PacketSize];
+        if (sender.MaxPacketSize != model.PacketSize) throw new Exception("Legacy buffer size");
+        var bytes = new byte[sender.MaxPacketSize];
         var vector = model.VectorModel;
         using var compact = vector ? new NeuralProbe(dataShader, vector, model.MaxCorrections) : null;
         using var bounded = vector ? new NeuralProbe(dataShader, vector, 0, true) : null;
@@ -150,18 +151,38 @@ public sealed class PlayerProbe : MonoBehaviour
         if (vector)
         {
             sender.useCompact = receiver.useCompact = true;
-            if (!sender.TryEncode(bytes, out int n) || n > sender.CompactSchema.MaxPacketSize ||
-                !receiver.TryApply(bytes, n) || receiver.CompactSchema.Fingerprint != sender.CompactSchema.Fingerprint)
+            var compactBytes = new byte[sender.MaxPacketSize];
+            if (!sender.TryEncode(compactBytes, out int n) || n > compactBytes.Length ||
+                !receiver.TryApply(compactBytes, n) || receiver.CompactSchema.Fingerprint != sender.CompactSchema.Fingerprint)
                 throw new Exception("Compact humanoid binding failed");
             sender.bounded = receiver.bounded = true;
+            var boundedSchema = sender.CompactSchema;
+            var big = new byte[sender.MaxPacketSize];
+            if (big.Length <= bytes.Length || boundedSchema != sender.CompactSchema)
+                throw new Exception("Bounded buffer or schema reuse");
             sender.byteBudget = 4;
-            if (sender.TryEncode(bytes, out n) || sender.RejectedFrames != 1) throw new Exception("Pose budget");
+            if (sender.TryEncode(big, out n) || sender.RejectedFrames != 1) throw new Exception("Pose budget");
             sender.byteBudget = 0;
-            var big = new byte[sender.CompactSchema.MaxPacketSize];
             if (!sender.TryEncode(big, out n) || n != sender.LastEncodedBytes || !receiver.TryApply(big, n))
                 throw new Exception("Bounded pose binding");
+            if (sender.TryEncode(big) || sender.LastEncodedBytes != 0 || receiver.TryApply(big))
+                throw new Exception("Compact requires an explicit length");
+            if (model.name == "Linear128")
+            {
+                int largest = 0;
+                for (int frame = 0; frame < 120; frame++)
+                {
+                    motion.SetTime(frame * clip.length / 120.0);
+                    graph.Evaluate(0f);
+                    if (!sender.TryEncode(big, out n) || !receiver.TryApply(big, n))
+                        throw new Exception("Bounded loopback dropped a frame");
+                    largest = Math.Max(largest, n);
+                }
+                if (largest <= bytes.Length) throw new Exception("Missing over-budget fixture");
+                Debug.Log($"ANDC bounded rig PASS: largest={largest} legacy={bytes.Length} capacity={big.Length}");
+            }
             sender.useCompact = receiver.useCompact = false;
-            if (!sender.TryEncode(bytes, out n) || !receiver.TryApply(bytes, n))
+            if (sender.MaxPacketSize != bytes.Length || !sender.TryEncode(bytes) || !receiver.TryApply(bytes))
                 throw new Exception("Legacy humanoid rebinding failed");
         }
         graph.Destroy();
