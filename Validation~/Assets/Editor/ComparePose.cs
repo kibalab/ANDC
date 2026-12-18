@@ -83,7 +83,10 @@ public static class ComparePose
             $"{_count},{_min},{(double)_total/_count:F4},{_max},{_angles.Report(1)},{_reach.Report(10)},{_roots.Report(.001f)}";
     }
 
-    public static void Run()
+    public static void Run() => Sweep(false);
+    public static void Linear() => Sweep(true);
+
+    private static void Sweep(bool linear)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         var instance = Object.Instantiate(Fixture.Rig);
@@ -94,20 +97,28 @@ public static class ComparePose
             rig.applyRootMotion = false;
             rig.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             rig.enabled = true;
-            using var output = File.CreateText("Results/pose.csv");
+            using var output = File.CreateText(linear ? "Results/linear.csv" : "Results/pose.csv");
             output.WriteLine("model,format,frames,min,mean,max,deg,p95,peak,over1,mm,mm95,mmPeak,over10,root,root95,rootPeak,over001");
             foreach (string name in new[] { "Adaptive64", "Adaptive80", "NoCorrection80", "Adaptive88", "Adaptive96",
                 "NoCorrection96", "Multi96", "Adaptive112", "Adaptive128", "Adaptive160" })
-                Compare(name, rig, output);
+                if (!linear || name.StartsWith("Adaptive", StringComparison.Ordinal))
+                    Compare(name, rig, output, linear);
         }
         finally { Object.DestroyImmediate(instance); }
         Debug.Log("TNMC POSE complete");
     }
 
-    private static void Compare(string name, Animator rig, StreamWriter output)
+    private static void Compare(string name, Animator rig, StreamWriter output, bool linear)
     {
         var model = AssetDatabase.LoadAssetAtPath<TNMCModel>("Assets/Generated/" + name + ".tnmc");
-        var vector = model.VectorModel;
+        var candidate = linear ? AssetDatabase.LoadAssetAtPath<TNMCModel>(
+            "Assets/Generated/" + name.Replace("Adaptive", "Linear") + ".tnmc") : model;
+        if (candidate.JointCount != model.JointCount || candidate.PacketSize != model.PacketSize ||
+            candidate.MaxCorrections != model.MaxCorrections) throw new InvalidDataException("Model mismatch");
+        for (int i = 0; i < model.JointCount; i++)
+            if (candidate.Joint(i) != model.Joint(i)) throw new InvalidDataException("Bone mismatch");
+        var vector = candidate.VectorModel;
+        if (linear && !vector.IsLinear) throw new InvalidDataException("Expected a linear model");
         var schema = TNMCSchema.CompactPose(vector, model.MaxCorrections);
         var encoder = new TNMCStream(schema);
         var decoder = new TNMCStream(schema);
@@ -153,12 +164,13 @@ public static class ComparePose
                         !read.TryGet(0, out Vector3 p3) || !p3.Equals(position) || !read.TryGet(1, out Quaternion r3) ||
                         !read.TryGetArray<Quaternion>(2, out var jointValues))
                         throw new InvalidDataException($"{name} {clip.name} {j}");
-                    if (n >= b) throw new InvalidDataException($"Packet size regression: {name} {n} vs {b}");
+                    if (n >= model.PacketSize || (!linear && n >= b))
+                        throw new InvalidDataException($"Packet size regression: {name} {n} vs {b}");
                     hips.localRotation = r2;
                     old.Record(b, q, r2, rotations, decoded, bones, tips, positions);
                     hips.localRotation = r3;
                     current.Record(n, q, r3, rotations, jointValues, bones, tips, positions);
-                    if (!current.FrameMatches(old)) throw new InvalidDataException($"Angular regression: {name} {clip.name} {j}");
+                    if (!linear && !current.FrameMatches(old)) throw new InvalidDataException($"Angular regression: {name} {clip.name} {j}");
                     hips.localRotation = q;
                     for (int i = 0; i < bones.Length; i++) bones[i].localRotation = rotations[i];
                 }
@@ -166,9 +178,13 @@ public static class ComparePose
             finally { graph.Destroy(); }
         }
         output.WriteLine($"{name},TNM2,{old.Report()}");
-        output.WriteLine($"{name},TNM3,{current.Report()}");
+        output.WriteLine($"{candidate.name},TNM3,{current.Report()}");
         output.Flush();
-        if (!current.Matches(old)) throw new InvalidDataException($"Rate or distortion regression: {name}");
+        if (!current.Matches(old))
+        {
+            if (!linear) throw new InvalidDataException($"Rate or distortion regression: {name}");
+            Debug.LogWarning("TNMC POSE different-model tradeoff: " + name);
+        }
         Debug.Log("TNMC POSE " + name);
     }
 }

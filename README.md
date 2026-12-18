@@ -6,6 +6,8 @@ predictor only when it improves measured size and error on representative data.
 The dedicated TNMC1 and TNMC2 Humanoid codecs remain available.
 Existing adaptive models can also use [TNMC3 Compact](Packages/com.kibalab.tnmc/Documentation~/Data.md#compact-layout)
 without retraining. It requires a fixed layout and matching readers.
+For a new motion capture, compare the [linear preset](Packages/com.kibalab.tnmc/Documentation~/Data.md#linear-rotation-models)
+against your current model at the same packet budget.
 
 - [TNMC3: profiles, API and packet format](Packages/com.kibalab.tnmc/Documentation~/Data.md)
 - [Optional TSMP and UdonSharp integration](Packages/com.kibalab.tsmp.tnmc/README.md)

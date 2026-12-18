@@ -46,6 +46,8 @@ python Packages/com.kibalab.tnmc/Tools~/train.py train.tnposes Performer.tnmc --
    at the default threshold. The training tool uses floating-point estimates;
    measure the final packets in Unity.
    CPU is the default; CUDA is optional via `--device cuda`.
+   For TNMC3 Compact, also try [`--linear`](Documentation~/Data.md#linear-rotation-models)
+   with a separate output file. This fits a motion basis on CPU, without gradient steps.
 5. Import the same `.tnmc` file into both Unity projects under Assets.
    The importer builds the CPU model and a GPU decoder texture. Matching bone
    names alone do not make two different trained files compatible.
@@ -178,9 +180,11 @@ encoder K x (1+3N) and decoder 3N x (1+2K) matrices.
 
 The reference is the dominant eigenvector of each joint's quaternion scatter
 matrix. For relative rotation (v,w) with w >= 0 the input is 4v/(1+w).
-Both encoders use a learned affine map with quantization-aware training.
+By default both encoders use a learned affine map with quantization-aware training.
 TNM1 uses tanh. TNM2 allocates bits from training variance and selects a
 scale per block on every pose. Both decoders project z and z squared and
 reverse the rotation mapping.
+With `--linear`, TNM2 keeps that same matrix layout but stores exact zeros in
+the squared columns. TNMC3 detects those zeros and skips the second projection.
 Rotations approaching a half turn from the reference can cross a discontinuity.
 The result is lossy and does not enforce bone contacts or joint constraints.

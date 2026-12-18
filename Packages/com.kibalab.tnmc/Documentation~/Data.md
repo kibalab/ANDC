@@ -161,12 +161,53 @@ insufficient budget fail the encode rather than dropping data.
 
 **Correction Threshold** (1.5 degrees in the pose preset) triggers a
 limited number of corrections; it is **not** a maximum allowed error.
-The encoder tries the original scale and a lower quantization-error
-alternative per group. For rotations it reconstructs both candidate
+For quadratic rotation models the encoder tries the original scale and a
+lower quantization-error alternative per group. It reconstructs both candidate
 poses after corrections and only switches if the sum and peak of joint
 angular errors and the slot count do not increase. This costs extra
 sender CPU time and does not bound hand or foot position. See the
 [full-pose comparison](../../../Validation~/TNMC3.md#full-pose-comparison).
+
+## Linear rotation models
+
+For a real-time Humanoid stream, start by comparing 128-byte models on
+your own clips. Use the [capture procedure](../README.md) and save to a
+new file. The packet budget includes the optional correction.
+
+```powershell
+python Packages/com.kibalab.tnmc/Tools~/train.py train.tnposes Linear128.tnmc --test test.tnposes --packet-bytes 128 --corrections 1 --linear
+```
+
+1. Import the same file at both endpoints. Check **Decoder: Linear** on
+   the model. The TNM2 label is the model container, not the wire format.
+2. Enable **Use Compact** on both Humanoid components. For a GPU reader,
+   export the TNMC3 layout again from the matching profile. The fingerprint
+   changes with the weights. A previously exported layout for an unchanged
+   model remains readable; re-export to enable the linear shader shortcut.
+3. Check angular error and hand/foot positions on other clips. Compare the
+   [measured costs](../../../Validation~/TNMC3.md#linear-motion) with your
+   actual budget. Compact does not guarantee an error bound. Use a standard
+   ErrorBounded array if an occasional larger packet is preferable.
+
+For a rotation array without the Humanoid component, use
+`train_vectors.py --rotations --linear` with the normal input, output,
+validation, tolerance and byte arguments. This option does not apply to
+general float arrays or the TNM1 trainer. Both linear trainers fit the
+projection on CPU without gradient steps; `--steps` and `--device` do not
+affect the fit. Training estimates do not include Compact scale search.
+
+The basis is fitted to centered joint coordinates, giving poses farther
+from the mean more weight. The encoder and decoder share inverse gains
+to balance quantization across the axes. The Compact encoder weights each
+coefficient's squared quantization error by its decoder column's squared
+length. For this orthogonal basis that estimates error in projected space,
+not joint angle or world position. It reconstructs once to choose corrections,
+or not at all when no corrections are allowed. The packet layout is unchanged.
+
+The C# runtime caches packed weights once per model and direction, not per
+frame. This trades extra managed memory for lower CPU cost. In VRChat, the
+optional Udon bridge checks the Compact envelope. **The shader reads the
+model**, not the Udon VM. This does not run a C# model inside Udon.
 
 ## Shader access
 

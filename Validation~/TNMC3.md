@@ -1,7 +1,8 @@
 # TNMC3 validation
 
 Unity 2022.3.22f1, Windows x64 Mono, Direct3D 11, Core i9-13900K and
-GeForce RTX 4090. These are single-machine observations, not guaranteed
+GeForce RTX 4090, with a separate Intel UHD 770 shader test below.
+These are single-machine observations, not guaranteed
 performance. B means bytes. Savings = 1 - total TNM3 bytes / total source
 value bytes. Includes TNM3 framing, not TSMP framing, transport, shader cost
 or the pre-shared schema/model. Inputs below are synthetic except the
@@ -90,7 +91,7 @@ saved 90.84% but its 17.05 degree peak is not comparable to Adaptive128.
 The slot threshold is not a hard limit. Use the standard ErrorBounded
 profile below if bounding every joint is more important than packet size.
 
-In a separate 120-frame Windows Player test, the Adaptive128 Compact
+In an earlier 120-frame Windows Player test before the packed CPU kernel, the Adaptive128 Compact
 stream took 135.58 / 41.82 microseconds to encode / decode after 20
 warmups, with no managed allocations in that timing region. The older
 Humanoid component clocked 72.39 / 42.39 microseconds including Transform
@@ -101,6 +102,85 @@ The Editor probe with the 92 B rotation .tnv sampled every 41st packet on
 the GPU (max quaternion vector difference 3.817e-7 versus CPU). It also
 checked reordered, skipped, truncated and damaged packets. A separate VM
 probe checked a 13 B Compact flag and rejected a bit flip, not neural inference.
+
+## Linear motion
+
+`ComparePose.Linear` compares TNM2 Adaptive against **retrained** TNM3
+Compact Linear. Each pair uses the same nominal byte limit, 51 joints
+plus Hips, one correction slot, the same rig and captures as above.
+The basis used 6,770 training poses. We used the 820-frame development
+set and the separate 5,920-frame motion set to compare design choices.
+These are not blind estimates for another performer's motion. Each cell
+is TNM2 / TNM3 Linear. Degrees exclude Hips. Hand and foot distances
+are measured on the animated rig. The test checks the packet ceiling;
+unlike the same-weight test it does not require per-frame dominance.
+
+| Budget B | Mean B | Mean deg | P95 deg | Peak deg | Above 1 degree % | Mean hand/foot mm |
+| --- | --- | --- | --- | --- | --- | --- |
+| 64 | 64.00 / 62.07 | 3.8226 / 3.5468 | 9.7286 / 8.9265 | 40.4263 / 38.4512 | 84.325 / 83.684 | 75.957 / 78.110 |
+| 80 | 80.00 / 77.37 | 2.1790 / 1.9048 | 5.9349 / 5.0024 | 16.0087 / 15.7130 | 71.376 / 66.458 | 53.814 / 37.958 |
+| 88 | 87.98 / 85.21 | 1.5732 / 1.0797 | 4.4462 / 2.7489 | 16.7997 / 7.1617 | 56.676 / 44.471 | 28.325 / 20.374 |
+| 96 | 95.05 / 92.05 | 0.9119 / 0.6703 | 2.5534 / 1.6433 | 8.1176 / 4.0975 | 32.144 / 21.640 | 15.977 / 13.445 |
+| 112 | 109.05 / 105.59 | 0.3814 / 0.2552 | 1.0754 / 0.6350 | 4.9068 / 2.0752 | 5.990 / 0.760 | 7.106 / 5.076 |
+| 128 | 124.09 / 121.44 | 0.1423 / 0.1020 | 0.3975 / 0.2577 | 1.5861 / 0.7574 | 0.432 / 0.000 | 2.806 / 2.146 |
+| 160 | 156.00 / 153.29 | 0.0348 / 0.0150 | 0.0837 / 0.0379 | 0.2749 / 0.1346 | 0.000 / 0.000 | 0.440 / 0.318 |
+
+Linear128 used 120 / 121.44 / 123 B (min / mean / max) for 844 B input,
+85.61% overall savings. No sample exceeded one degree here. Hand/foot peak
+was 10.86 mm vs 28.64 mm on TNM2. The 64 B setting reduced angular error
+but **increased** mean hand/foot distance. Avoid it for precise contacts.
+For a hard per-joint bound use standard ErrorBounded. With the 92 B linear
+rotation `.tnv` alone, that profile used 117 B with a 0.748 degree maximum
+on this set (no Hips). Compact with zero slots, **including** Hips, had a
+0.757 degree maximum. The largest sampled GPU quaternion difference for
+those two tests was below 3e-7.
+
+### CPU cost
+
+Windows x64 Mono Player on the i9-13900K, processor affinity 0xff.
+Times are median / p95 microseconds after 64 warmups, 2,048 evenly spaced
+samples per model, same synthetic Hips and real joint inputs for each pair.
+Includes writing the frame and copying out the result, not scene graph
+access or transport. No measured managed allocations on the test thread.
+Before = runtime at `64a262a` with the benchmark from `58beb91`.
+The four-wide accumulation order in the packed CPU kernel matches the
+original dot product. All 59,200 same-weight regression pairs passed again.
+
+| 128 B model and format | Encode | Decode |
+| --- | ---: | ---: |
+| TNM2 Adaptive, reference in final run | 66.90 / 95.60 | 37.90 / 54.60 |
+| TNM3 Adaptive, before | 135.10 / 184.20 | 40.80 / 58.20 |
+| TNM3 Adaptive, current, no retraining | 96.70 / 132.10 | 25.10 / 39.90 |
+| TNM3 Linear, current | 47.80 / 70.30 | 16.30 / 27.70 |
+
+The packed weights are shared, created lazily, and separate from serialized
+weights. For Linear128 here (153 features, 92 latents), encoder and decoder
+cache 96 x 154 and 160 x 93 floats, respectively, about 116 KiB together.
+The allocation and first-use costs are outside the warm measurements.
+
+### GPU cost
+
+D3D11 hardware timestamp queries on **two physical adapters**, not estimated
+from a 4090. This is the pixel shader for `TNMCTryOpen`, `TNMCTryField` and
+`TNMCTryRead` once per joint, using a GPU-resident RGBA32 packet texture,
+not a Unity frame, VRChat client, full skinning, CRC or data upload.
+The fixture draws 51 joints per pose. Each batch size used 8 warmups
+and 41 timed batches of repeated draws. Median microseconds per draw:
+
+| GPU, 128 B model | 1 pose | 16 | 64 | 256 |
+| --- | ---: | ---: | ---: | ---: |
+| Intel UHD 770, Adaptive before | 5.10 | 26.73 | 102.74 | 409.80 |
+| Intel UHD 770, Adaptive current | 4.57 | 21.32 | 81.21 | 326.63 |
+| Intel UHD 770, Linear current | 3.44 | 16.16 | 61.42 | 245.91 |
+| RTX 4090, Adaptive before | 0.83 | 1.34 | 2.43 | 7.78 |
+| RTX 4090, Adaptive current | 0.70 | 0.89 | 1.57 | 5.75 |
+| RTX 4090, Linear current | 0.67 | 0.74 | 1.34 | 4.74 |
+
+Before timing, the test compared all 256 x 51 quaternion outputs on each
+adapter to the CPU. Maximum absolute component difference was below 3e-7
+across Adaptive96/128, Multi96 and Linear96/128/160. The Intel test uses
+the same shader include and exported Unity packets in a native DX11 host;
+the Unity Player ran on NVIDIA. These timings are not a supported avatar count.
 
 ## Standard model trade-off
 
@@ -133,7 +213,9 @@ may require fallback; use an explicit budget and handle a rejected send.
   strings, exact float bit patterns, CRC, type and schema rejection, range
   escape, mixed budgets, block modes, offset buffers, and 800 randomized
   input/mutation pairs per target. GPU probes compare 1,942 elements per
-  shader-readable target. TNMC1/2 regression: 14 models.
+  shader-readable target. The Windows Player exercised the 14 original
+  models and seven new linear ones, 120 frames each. The 30,000-update
+  mixed-data test still measured zero managed allocations on its thread.
 - TSMP Core and Luma4 v1.1.0, no SDK: Editor and standalone Player each
   delivered 180 sequential test packets through TSMPController, the encoded
   texture and readback. The CPU frame index and Unicode cue and 32 GPU
@@ -149,10 +231,11 @@ may require fallback; use an explicit budget and handle a rejected send.
 - VRChat Worlds SDK 3.10.4-beta.2 with its bundled UdonSharp: client-mode
   full compile of 22 scripts, proxy serialization and client bytecode run in
   the editor VM, including the inherited inspector lookup and the negative
-  cue example. Mixed 149 B packet, 128 calls per direction: about 0.74 ms publish
-  and 0.55 ms receive, including VM event dispatch but excluding filling the
+  cue example. Mixed 149 B packet, 128 calls per direction: about 0.72 ms publish
+  and 0.56 ms receive, including VM event dispatch but excluding filling the
   source arrays, TSMP and video transport. A separate 215 B fixture tested
-  all 15 types in both directions, bit-exact. These are not VRChat client
+  all 15 types in both directions, bit-exact. The Compact VM check covers
+  the envelope and CRC, not model inference. These are not VRChat client
   timings. No live upload or in-game test.
 - Not tested: sustained network load, IL2CPP, mobile/Quest, other GPUs
   and drivers, or cross-platform neural error guarantees.
@@ -186,7 +269,46 @@ Invoke-Lab BuildProbe.Run
 against TNM2 on the same rig (not against the numbers in this table).
 It requires the Holdout FBXs and all ten adaptive models.
 `Verify.Run` and the standalone fixture require the older motion models
-and rig from the validation README. The integration lab does not. Supply
+and rig from the validation README.
+
+### Linear and timing runs
+
+After the motion fixtures and original models above, use the `Train` function
+from the validation README. The linear comparison writes `Results/linear.csv`.
+The cost runner needs a Player built with those weights and the matching
+`Results/holdout.tnposes`. Use a quiet machine. Set affinity only where the
+mask matches the desired cores.
+
+```powershell
+foreach ($b in 64,80,88,96,112,128,160) {
+    Train "Linear$b" @('--packet-bytes', $b, '--linear')
+}
+python "$train" "$lab/Results/train.tnposes" "$lab/Assets/Generated/LinearRotations.tnv" --test "$lab/Results/test.tnposes" --rotations --bytes 92 --tolerance 1.5 --linear
+Invoke-Lab VerifyVectors.Linear
+Invoke-Lab ComparePose.Linear
+Invoke-Lab BuildProbe.Run
+$r = "$lab/Results"
+$p = Start-Process "$r/Player/TNMC.exe" -WindowStyle Hidden -PassThru -ArgumentList "-batchmode -force-d3d11 -tnmcBenchmark `"$r`" -logFile `"$r/cost.log`""
+$p.ProcessorAffinity = [IntPtr]0xff
+$p.WaitForExit()
+if ($p.ExitCode) { throw 'Player benchmark failed' }
+Select-String -Path "$r/cost.log" -Pattern '^TNMC COST'
+```
+
+The four CPU pairs in each line are TNM2 encode, TNM2 decode, Compact
+encode, Compact decode (median/p95 in microseconds), all using that line's
+model. Compare the Adaptive and Linear rows separately. The Player also
+writes `.gpu` fixtures containing schema pixels, packets and CPU reference
+rotations. From an x64 MSVC developer shell with the Windows SDK:
+
+```powershell
+cl.exe /EHsc /O2 /std:c++17 /FoValidation~/Results/GpuCost.obj /FeValidation~/Results/GpuCost.exe Validation~/GpuCost.cpp d3d11.lib dxgi.lib d3dcompiler.lib
+& './Validation~/Results/GpuCost.exe' 'Packages/com.kibalab.tnmc/Shaders/TNMCData.cginc' 'Validation~/Results/Adaptive128.gpu' 'Validation~/Results/Linear128.gpu'
+```
+
+### TSMP integration
+
+The integration lab does not require motion fixtures. Supply
 local repositories containing the `v1.1.0` tags and optionally a Unity
 project containing embedded Worlds SDK packages. Omit both Worlds options
 for an SDK-free test.

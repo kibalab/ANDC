@@ -20,13 +20,26 @@ public static class VerifyVectors
             probe.Lights();
             probe.Report();
         }
+        CheckPoses(shader, rotations, 1);
+    }
+
+    public static void Linear()
+    {
+        var shader = Shader.Find("TNMC/Read Field");
+        var model = AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/LinearRotations.tnv");
+        if (!model || !model.IsLinear) throw new Exception("Expected a linear rotation model");
+        CheckPoses(shader, model, 0);
+    }
+
+    private static void CheckPoses(Shader shader, TNMCVectorModel rotations, int slots)
+    {
         using var file = new BinaryReader(File.OpenRead("Results/holdout.tnposes"));
         if (file.ReadUInt32() != 0x31504e54) throw new Exception("Wrong format");
         int n = file.ReadInt32();
         file.ReadBytes(n);
         var source = new Quaternion[n];
         using var pose = new NeuralProbe(shader, rotations);
-        using var compact = new NeuralProbe(shader, rotations, 1);
+        using var compact = new NeuralProbe(shader, rotations, slots);
         while (file.BaseStream.Position < file.BaseStream.Length)
         {
             for (int i = 0; i < n; i++)
