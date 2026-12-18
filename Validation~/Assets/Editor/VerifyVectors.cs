@@ -31,4 +31,29 @@ public static class VerifyVectors
         }
         pose.Report();
     }
+
+    public static void Compare()
+    {
+        foreach (var model in new[] { "R56", "R68", "R80", "Rotations" })
+        {
+            var weights = AssetDatabase.LoadAssetAtPath<TNMCVectorModel>("Assets/Generated/" + model + ".tnv");
+            if (!weights) throw new Exception("Missing " + model);
+            using var file = new BinaryReader(File.OpenRead("Results/holdout.tnposes"));
+            if (file.ReadUInt32() != 0x31504e54) throw new Exception("Wrong format");
+            int count = file.ReadInt32();
+            file.ReadBytes(count);
+            var schema = new TNMCSchema(DecoderTarget.Gpu, new TNMCField("pose", FieldType.QuaternionArray, count)
+                { policy = CompressionPolicy.ErrorBounded, tolerance = 1.5f, model = weights });
+            var measure = new TNMCAnalyzer(schema);
+            var frame = new TNMCFrame(schema);
+            byte[] data = new byte[count * 16];
+            while (file.BaseStream.Position < file.BaseStream.Length)
+            {
+                if (file.Read(data, 0, data.Length) != data.Length || !frame.TrySetBytes(0, data) ||
+                    !measure.Measure(frame)) throw new Exception("Bad holdout frame");
+            }
+            if (measure[0].Violations != 0) throw new Exception("Angular bound exceeded");
+            Debug.Log("TNMC RATE latent=" + weights.LatentBytes + " " + measure);
+        }
+    }
 }

@@ -19,6 +19,7 @@ public sealed class PlayerProbe : MonoBehaviour
         try
         {
             DataProbe.Run();
+            RateProbe.Run();
             GpuProbe.Run(dataShader);
             if (lights)
             {
