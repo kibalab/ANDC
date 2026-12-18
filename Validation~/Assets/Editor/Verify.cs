@@ -17,6 +17,7 @@ public static class Verify
 
     public static void Run()
     {
+        Profiles();
         DataProbe.Run();
         GpuProbe.Run(Shader.Find("ANDC/Read Field"));
         var shader = Shader.Find("ANDC/Decode Pose");
@@ -36,6 +37,62 @@ public static class Verify
         }
         Object.DestroyImmediate(material);
         Debug.Log("ANDC PASS: " + SystemInfo.graphicsDeviceType + " " + SystemInfo.graphicsDeviceName);
+    }
+
+    private sealed class FieldOwner : ScriptableObject
+    {
+        public ANDCField data = new ANDCField("samples", FieldType.Float32Array, 8)
+        {
+            policy = CompressionPolicy.ErrorBounded
+        };
+    }
+
+    public static void Profiles()
+    {
+        var owner = ScriptableObject.CreateInstance<FieldOwner>();
+        var profile = ScriptableObject.CreateInstance<ANDCProfile>();
+        try
+        {
+            using var custom = new SerializedObject(owner);
+            var data = custom.FindProperty("data");
+            data.isExpanded = true;
+            Check(EditorGUI.GetPropertyHeight(data, true) > EditorGUIUtility.singleLineHeight, "custom field owner");
+            var model = AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/Lights.andc");
+            Check(model, "vector model fixture");
+            using var settings = new SerializedObject(profile);
+            var field = settings.FindProperty("fields").GetArrayElementAtIndex(0);
+            var target = settings.FindProperty("target");
+            field.FindPropertyRelative("type").intValue = (int)FieldType.Float32Array;
+            field.FindPropertyRelative("capacity").intValue = model.InputBytes / sizeof(float);
+            field.FindPropertyRelative("policy").intValue = (int)CompressionPolicy.ErrorBounded;
+            field.FindPropertyRelative("metric").intValue = (int)ErrorMetric.Relative;
+            field.FindPropertyRelative("model").objectReferenceValue = model;
+            target.intValue = (int)DecoderTarget.Gpu;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            var original = profile.CreateSchema();
+            foreach (bool expanded in new[] { false, true })
+            {
+                field.isExpanded = expanded;
+                target.intValue = (int)DecoderTarget.Portable;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                EditorGUI.GetPropertyHeight(field, true);
+                var portable = profile.CreateSchema()[0];
+                Check(!portable.model && portable.metric == ErrorMetric.Component, "portable settings");
+                target.intValue = (int)DecoderTarget.Gpu;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                Check(profile.CreateSchema().Fingerprint == original.Fingerprint, "profile round trip");
+            }
+            field.FindPropertyRelative("type").intValue = (int)FieldType.Int32;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            Check(profile.CreateSchema()[0].policy == CompressionPolicy.Lossless, "inactive policy");
+            Check(field.FindPropertyRelative("model").objectReferenceValue == model, "retained model");
+            Debug.Log("ANDC profiles PASS");
+        }
+        finally
+        {
+            Object.DestroyImmediate(profile);
+            Object.DestroyImmediate(owner);
+        }
     }
 
     private static float Angle(Quaternion a, Quaternion b)
