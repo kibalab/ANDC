@@ -64,3 +64,22 @@ inputs, shifted buffers, schema mismatch and atomicity (phase1checks).
 Zero violations across 9,047 frames. 2,614 holdout frames exceed 128 B.
 Decision: keep verification, reduce the 4 B per correction before trying
 other model widths. These CPU numbers are not a GPU guarantee.
+
+## Phase 2: sparse and masked residuals
+
+Encode sorted joint index + 10-bit correction (3 bits per axis, 1 scale bit).
+Verify with actual token decoding. Promote to 26-bit corrections if needed.
+Choose the joint mask only when its cost including padding is strictly lower
+than including the six-bit indices. At 51 joints that means 11 or more
+corrections. Duplicate, unordered, invalid, truncated and noncanonical mask
+tails are rejected by the CPU decoder.
+
+| Input | Mean / P95 / max B | Mean / peak degrees | Median us, write/read |
+| --- | ---: | ---: | ---: |
+| Holdout | 127.98 / 144 / 158 | .08742 / .24975 | 49.2 / 16.6 |
+| Challenge | 125.59 / 139 / 149 | .07813 / .24974 | 48.2 / 16.4 |
+
+Decision: keep both widths and the mask. 1,886 holdout frames exceed
+128 B; the average fits but 84.84% saved is below 85%. Try a different
+latent width on the same weights; do not assume a smaller latent reduces
+the packet after corrections.

@@ -51,6 +51,27 @@ public static class BoundedProbe
             Check(!reader.TryDecode(packet, n, dst));
         }
         Check(dst.Bytes(2).SequenceEqual(snapshot));
+        Check(writer.TryEncode(src, packet, out n));
+        int prefix = 28 + model.LatentBytes - (packet[8] & 3);
+        if (packet[8] >= 16) throw new Exception("Expected neural control");
+        void Tail(int mode, bool valid, params byte[] bytes)
+        {
+            packet[8] = (byte)(mode | (packet[8] & 3));
+            bytes.CopyTo(packet, prefix);
+            int length = prefix + bytes.Length + 4;
+            Seal(packet, length);
+            Check(reader.TryDecode(packet, length, dst) == valid);
+        }
+        Tail(0, true, 0, 128, 128, 128);
+        Tail(0, false, 0, 128, 128, 128, 0, 128, 128, 128);
+        Tail(4, false, 2, 0, 1, 0);
+        Tail(4, false, 63, 0);
+        Tail(4, false, 192, 1);
+        Tail(12, true, 1, 0, 0, 0, 0, 0, 0, 0, 0);
+        Tail(12, false, 1, 0, 0, 0, 0, 0, 0, 0);
+        Tail(12, false, 0, 0, 0, 0, 0, 0, 128, 0, 0);
+        Tail(8, true, 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2);
+        Tail(8, false, 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 6);
         var bad = (Quaternion[])pose.Clone();
         bad[0] = default;
         Check(src.TrySetArray(2, bad) && !writer.TryEncode(src, packet, out _));

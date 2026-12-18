@@ -13,10 +13,9 @@ namespace K13A.TNMC
         private readonly Layout _layout;
         private readonly VectorPredictor _predictor;
         private readonly byte[] _preview;
-        private readonly byte[] _records;
+        private readonly PoseResidual _residual;
         private readonly int _packedBytes;
         private readonly int _latentBytes;
-        private readonly float _limit;
         private readonly bool _rotation;
 
         internal BoundedBlock(in Layout layout)
@@ -28,9 +27,7 @@ namespace K13A.TNMC
             _rotation = layout.Scalar == FieldType.Quaternion;
             if (!_rotation) return;
             _preview = new byte[layout.Size];
-            _records = new byte[layout.Field.capacity * 4];
-            double angle = Math.Clamp(layout.Field.tolerance - .00025, 0, 180);
-            _limit = (float)Math.Pow(Math.Tan(angle * Math.PI / 360), 2);
+            _residual = new PoseResidual(layout.Field.capacity, layout.Field.tolerance);
         }
 
         internal static bool Valid(in Layout l, byte[] data)
@@ -82,33 +79,16 @@ namespace K13A.TNMC
             return WriteRaw(data, packet, p, false) ? _layout.Size : 0;
         }
 
-        private bool Within(Quaternion q) =>
-            q.x * q.x + q.y * q.y + q.z * q.z <= _limit * q.w * q.w;
-
         private int EncodePose(byte[] data, byte[] packet, int p)
         {
             int bytes = _predictor.Predict(data, _layout.Offset, packet, p, _preview);
             if (bytes == 0) return 0;
             var input = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
             var decoded = MemoryMarshal.Cast<byte, Quaternion>(_preview.AsSpan());
-            int count = 0;
-            for (int i = 0; i < input.Length; i++)
-            {
-                Quaternion delta = Quaternion.Inverse(decoded[i]) * input[i];
-                if (Within(delta)) continue;
-                if (bytes + 4 * (count + 1) > _packedBytes) return 0;
-                if (!RotationCorrections.TryWrite(_records, count * 4, i, TNMCCodec.Project(delta.normalized))) return 0;
-                count++;
-            }
-            if (!RotationCorrections.Apply(decoded, _records, 0, count)) return 0;
-            for (int j = 0; j < count; j++)
-            {
-                int i = _records[4 * j] & 63;
-                if (!Within(Quaternion.Inverse(decoded[i]) * input[i])) return 0;
-            }
-            packet[8] = (byte)(_latentBytes - bytes);
-            Buffer.BlockCopy(_records, 0, packet, p + bytes, 4 * count);
-            return bytes + 4 * count;
+            int tail = _residual.Write(input, decoded, packet, p + bytes, _packedBytes - bytes, out int mode);
+            if (tail < 0) return 0;
+            packet[8] = (byte)(mode | (_latentBytes - bytes));
+            return bytes + tail;
         }
 
         internal bool Decode(byte[] packet, byte control, int p, int end, byte[] data)
@@ -127,16 +107,11 @@ namespace K13A.TNMC
             }
             if (!_rotation)
                 return control == 0 && _predictor.Decode(packet, p, end, data, _layout.Offset) && Valid(_layout, data);
-            int start = p + _latentBytes - control;
-            if (control > 3 || start <= p || start > end || ((end - start) & 3) != 0) return false;
-            int previous = -1;
-            for (int i = start; i < end; i += 4)
-            {
-                int joint = packet[i] & 63;
-                if (joint <= previous) return false;
-                previous = joint;
-            }
-            return _predictor.Decode(packet, p, end, data, _layout.Offset, true);
+            int start = p + _latentBytes - (control & 3);
+            if (control >= Packed || start <= p || start > end ||
+                !_predictor.Decode(packet, p, start, data, _layout.Offset, true)) return false;
+            var joints = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
+            return _residual.Read(joints, packet, start, end, control & 12);
         }
     }
 }

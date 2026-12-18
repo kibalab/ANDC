@@ -57,10 +57,15 @@ namespace K13A.TNMC
                 if (joint >= decoded.Length || (seen & (1UL << joint)) != 0) return false;
                 seen |= 1UL << joint;
                 if (packet[offset + 1] == 0 || packet[offset + 2] == 0 || packet[offset + 3] == 0) return false;
-                var v = new Vector3(packet[offset + 1] - 128, packet[offset + 2] - 128, packet[offset + 3] - 128);
-                decoded[joint] *= TNMCCodec.Unproject(v * (Range(packet[offset] >> 6) / 127f));
+                decoded[joint] *= Delta(packet, offset);
             }
             return true;
+        }
+
+        internal static Quaternion Delta(byte[] packet, int offset)
+        {
+            var v = new Vector3(packet[offset + 1] - 128, packet[offset + 2] - 128, packet[offset + 3] - 128);
+            return TNMCCodec.Unproject(v * (Range(packet[offset] >> 6) / 127f));
         }
 
         private static float Range(int band) => band == 0 ? 1f / 64 : band == 1 ? 1f / 8 : band == 2 ? 0.5f : 4f;
