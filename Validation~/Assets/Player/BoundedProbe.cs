@@ -38,6 +38,9 @@ public static class BoundedProbe
             var poses = samples.SelectMany(split => split).ToArray();
             int joints = model.JointCount, frames = poses.Length / joints;
             var adaptive = new bool[frames];
+            var fixedTx = new ANDCStream(schema);
+            var scratch = new byte[packet.Length];
+            PoseSearch[] profiles = { PoseSearch.Standard, PoseSearch.Compact, PoseSearch.Lean, PoseSearch.Fine };
             using var gpu = new NeuralProbe(shader, model.VectorModel, 0, true);
             foreach (var policy in new[] { PoseSearch.Standard, PoseSearch.Adaptive, PoseSearch.FitBudget })
             {
@@ -45,16 +48,28 @@ public static class BoundedProbe
                 var times = new long[frames];
                 var packets = new byte[frames][];
                 var accepted = new int[samples.Length];
-                int total = 0, bytes = 0, full = 0;
+                int total = 0, bytes = 0, full = 0, recovered = 0;
                 long gc = 0;
                 for (int i = -256; i < frames; i++)
                 {
                     int index = i < 0 ? (-i * 101) % frames : i;
                     Check(source.TrySetArray<Quaternion>(2, poses.AsSpan(index * joints, joints)));
+                    bool fits = false;
                     if (i >= 0 && policy == PoseSearch.Adaptive)
                     {
                         Check(tx.TryEncode(source, packet, out int n));
                         full += n;
+                        fits = n <= 128;
+                    }
+                    if (i >= 0 && policy == PoseSearch.FitBudget)
+                    {
+                        foreach (var profile in profiles)
+                        {
+                            fixedTx.Search = profile;
+                            if (!fixedTx.TryEncode(source, scratch, 0, 128, out _)) continue;
+                            fits = true;
+                            break;
+                        }
                     }
                     Array.Fill(packet, (byte)177);
                     long before = GC.GetAllocatedBytesForCurrentThread();
@@ -64,6 +79,8 @@ public static class BoundedProbe
                     if (i < 0) continue;
                     times[i] = elapsed;
                     gc += GC.GetAllocatedBytesForCurrentThread() - before;
+                    Check(!fits || ok);
+                    if (policy != PoseSearch.Standard && ok && !fits) recovered++;
                     if (policy == PoseSearch.Adaptive) adaptive[i] = ok;
                     if (policy == PoseSearch.FitBudget) Check(ok || !adaptive[i]);
                     if (!ok)
@@ -80,7 +97,7 @@ public static class BoundedProbe
                 Array.Sort(times);
                 double us = 1e6 / Stopwatch.Frequency;
                 Debug.Log($"ANDC BUDGET {name} {policy} frames={frames} accepted={total} sets={string.Join("/", accepted)} " +
-                    $"bytes={bytes} full={full} gc={gc} meanUs={times.Average()*us:F2} p95Us={times[frames*95/100]*us:F2} p99Us={times[frames*99/100]*us:F2}");
+                    $"bytes={bytes} full={full} recovered={recovered} gc={gc} meanUs={times.Average()*us:F2} p95Us={times[frames*95/100]*us:F2} p99Us={times[frames*99/100]*us:F2}");
                 Check(gc == 0 && total > 0);
                 float peak = 0, gpuPeak = 0;
                 for (int i = frames - 1; i >= 0; i--)
@@ -192,7 +209,7 @@ public static class BoundedProbe
         writer.Search = PoseSearch.Smallest;
         Check(writer.TryEncode(src, shifted, out size) && size <= n);
         writer.Search = PoseSearch.FitBudget;
-        Check(writer.TryEncode(src, shifted, 0, size, out int fit) && size == fit);
+        Check(writer.TryEncode(src, shifted, 0, size, out int fit) && fit <= size);
         Check(reader.TryDecode(shifted, fit, dst));
         writer.Search = PoseSearch.Standard;
         Check(reader.TryDecode(packet, n, dst));

@@ -8,6 +8,7 @@ namespace K13A.ANDC
     {
         internal readonly byte[] Widths;
         internal readonly int Size;
+        internal readonly int MinimumSize;
 
         internal LatentLayout(ANDCVectorModel model, PoseSearch profile)
         {
@@ -27,6 +28,7 @@ namespace K13A.ANDC
                 bits += 4 * Widths[i];
             }
             Size = profile == PoseSearch.Standard ? model.LatentBytes : (bits + 7) / 8;
+            MinimumSize = Size - Math.Clamp((model.LatentSize + 15) / 16 - 2, 0, 3);
         }
     }
 }

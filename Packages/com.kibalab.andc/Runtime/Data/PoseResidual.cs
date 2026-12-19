@@ -7,6 +7,7 @@ namespace K13A.ANDC
     {
         internal const int Small = 4;
         internal const int Mask = 8;
+        private const int OverBudget = -2;
         private readonly float _limit;
         private readonly float _step;
         private readonly byte[] _tokens;
@@ -47,13 +48,22 @@ namespace K13A.ANDC
             return false;
         }
 
-        private int Build(ReadOnlySpan<Quaternion> input, ReadOnlySpan<Quaternion> decoded, bool small)
+        internal static int Capacity(int joints, int bytes, bool small)
         {
+            int stride = small ? 2 : 4;
+            int payload = bytes - (joints + 7) / 8;
+            return Math.Max(bytes / stride, payload * 8 / (stride * 8 - 6));
+        }
+
+        private int Build(ReadOnlySpan<Quaternion> input, ReadOnlySpan<Quaternion> decoded, bool small, int limit)
+        {
+            int capacity = Capacity(input.Length, limit, small);
             int count = 0;
             for (int i = 0; i < input.Length; i++)
             {
                 Quaternion delta = Quaternion.Inverse(decoded[i]) * input[i];
                 if (Within(delta)) continue;
+                if (count >= capacity) return OverBudget;
                 Vector3 v = ANDCCodec.Project(delta.normalized);
                 if (small)
                 {
@@ -74,9 +84,10 @@ namespace K13A.ANDC
             byte[] packet, int start, int limit, out int mode)
         {
             mode = 0;
-            int count = Build(input, decoded, true);
+            int count = Build(input, decoded, true, limit);
             if (count == 0) return 0;
-            if (count < 0) count = Build(input, decoded, false);
+            if (count == OverBudget) return -1;
+            if (count < 0) count = Build(input, decoded, false, limit);
             else mode = Small;
             if (count < 0) return -1;
             int stride = mode == Small ? 2 : 4;

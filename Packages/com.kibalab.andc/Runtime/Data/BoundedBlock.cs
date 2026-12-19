@@ -71,6 +71,7 @@ namespace K13A.ANDC
             else if (_latentBytes <= _layout.Size)
                 predictedBytes = _predictor.Encode(data, _layout.Offset, packet, offset, _layout.Size);
             if (predictedBytes > 0 && predictedBytes <= _packedBytes) return predictedBytes;
+            if (_packedBytes > budget && _layout.Size > budget) return 0;
             if (!Valid(_layout, data)) return 0;
             int bit = offset * 8;
             if (_layout.Bits != 32 && Quantization.Encode(_layout, _layout.Bits, data, _layout.Offset,
@@ -87,10 +88,10 @@ namespace K13A.ANDC
             return WriteRaw(data, packet, offset, false) ? _layout.Size : 0;
         }
 
-        private PoseSearch Select()
+        private PoseSearch Select(int budget)
         {
             var model = _layout.Field.model;
-            if (!model.IsLinear) return PoseSearch.Standard;
+            if (!model.IsLinear) return FittingProfile(PoseSearch.Standard, budget);
             var importance = model.Importance;
             float variance = 0;
             for (int i = 0; i < _input.Length; i += 16)
@@ -107,37 +108,51 @@ namespace K13A.ANDC
             }
             float rms = Mathf.Sqrt(variance / (12 * _layout.Field.capacity)) * Mathf.Rad2Deg;
             float relative = rms / _layout.Field.tolerance;
-            if (relative > .62f) return PoseSearch.Fine;
+            if (relative > .62f) return FittingProfile(PoseSearch.Fine, budget);
             if (relative < .2f) return PoseSearch.Lean;
-            return relative < .36f ? PoseSearch.Compact : PoseSearch.Standard;
+            return FittingProfile(relative < .36f ? PoseSearch.Compact : PoseSearch.Standard, budget);
+        }
+
+        private PoseSearch FittingProfile(PoseSearch preferred, int budget)
+        {
+            if (_profiles[(int)preferred].MinimumSize <= budget) return preferred;
+            if (preferred == PoseSearch.Fine && _profiles[(int)PoseSearch.Standard].MinimumSize <= budget)
+                return PoseSearch.Standard;
+            return _profiles[(int)PoseSearch.Compact].MinimumSize <= budget ? PoseSearch.Compact : PoseSearch.Lean;
         }
 
         private int EncodePose(byte[] data, byte[] packet, int offset, int budget, PoseSearch search)
         {
-            if (!_predictor.ProjectPose(data, _layout.Offset, _input)) return 0;
-            if (search == PoseSearch.Adaptive) search = Select();
-            bool searchAll = search == PoseSearch.FitBudget || search == PoseSearch.Smallest;
+            bool fit = search == PoseSearch.FitBudget;
+            if (!_predictor.ProjectPose(data, _layout.Offset, _input, fit)) return 0;
+            if (search == PoseSearch.Adaptive) search = Select(budget);
+            bool searchAll = fit || search == PoseSearch.Smallest;
             if (!searchAll && (uint)search >= _profiles.Length) return 0;
             var input = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
             var decoded = MemoryMarshal.Cast<byte, Quaternion>(_preview.AsSpan());
             int first = searchAll ? 0 : (int)search;
             int end = searchAll ? _profiles.Length : first + 1;
-            int best = _packedBytes + 1;
+            int limit = Math.Min(_packedBytes, budget);
+            int written = 0;
             for (int i = first; i < end; i++)
             {
                 var profile = _profiles[i];
-                if (search == PoseSearch.FitBudget && i > 0 && profile.Size - 3 > budget) continue;
-                if (profile.Size > _candidate.Length || profile.Size - 3 >= best) continue;
+                if (profile.Size > _candidate.Length || profile.MinimumSize > limit) continue;
                 int bytes = _predictor.Predict(_input, profile, _candidate, 0, _preview);
-                if (bytes == 0 || bytes >= best) continue;
-                int tail = _residual.Write(input, decoded, _candidate, bytes, best - bytes - 1, out int mode);
+                if (bytes == 0 || bytes > limit) continue;
+                int remaining = limit - bytes;
+                int tail = _residual.Write(input, decoded, _candidate, bytes, remaining, out int mode);
+                if (tail < 0 && fit && i == (int)PoseSearch.Standard &&
+                    _predictor.RefinePose(_input, profile, _candidate, bytes, _preview, remaining))
+                    tail = _residual.Write(input, decoded, _candidate, bytes, remaining, out mode);
                 if (tail < 0) continue;
-                best = bytes + tail;
+                written = bytes + tail;
                 packet[8] = (byte)((i << 5) | mode | (profile.Size - bytes));
-                Buffer.BlockCopy(_candidate, 0, packet, offset, best);
-                if (search == PoseSearch.FitBudget && best <= budget) break;
+                Buffer.BlockCopy(_candidate, 0, packet, offset, written);
+                if (fit) break;
+                limit = written - 1;
             }
-            return best <= _packedBytes ? best : 0;
+            return written;
         }
 
         internal bool Decode(byte[] packet, byte control, int offset, int end, byte[] data)

@@ -7,6 +7,8 @@ namespace K13A.ANDC
     {
         private static readonly float[] Steps = BuildSteps();
 
+        internal static float Step(byte exponent) => Steps[exponent];
+
         private static float[] BuildSteps()
         {
             var steps = new float[256];

@@ -16,6 +16,7 @@ namespace K13A.ANDC
         private readonly byte[] _alternative;
         private readonly float[] _original;
         private readonly byte[] _unpacked;
+        private readonly PoseRefinement _refinement;
 
         internal VectorPredictor(in Layout layout, bool compact = false, int slots = 0, int maxBytes = 0)
         {
@@ -26,7 +27,12 @@ namespace K13A.ANDC
             _record = 2 + (_model.Rotations ? (layout.ScalarBits(24) + 7) / 8 : 4);
             if (!compact) return;
             _unpacked = new byte[Math.Max(maxBytes, _model.LatentBytes)];
-            if (maxBytes != 0) return;
+            if (maxBytes != 0)
+            {
+                if (_model.Rotations && _model.IsLinear)
+                    _refinement = new PoseRefinement(_model, layout.Field.tolerance);
+                return;
+            }
             if (_model.Rotations)
             {
                 if (!_model.IsLinear)
@@ -137,13 +143,22 @@ namespace K13A.ANDC
             return bytes;
         }
 
-        internal bool ProjectPose(byte[] data, int start, float[] output)
+        internal bool ProjectPose(byte[] data, int start, float[] output, bool fit)
         {
             if (!Project(data, start)) return false;
+            if (fit && _refinement != null) Array.Copy(_features, _refinement.Target, _features.Length);
             _model.EncodeLayer.Run(_features, output);
             for (int i = 0; i < _model.LatentSize; i++)
                 if (!(Math.Abs(output[i]) < float.PositiveInfinity)) return false;
             return true;
+        }
+
+        internal bool RefinePose(float[] input, LatentLayout profile, byte[] packet, int bytes, byte[] preview, int remaining)
+        {
+            if (_refinement == null) return false;
+            var scales = bytes == profile.Size ? packet : _unpacked;
+            return _refinement.TryAdjust(input, _latent, _features, profile, scales, packet, bytes, remaining)
+                && Decode(packet, 0, bytes, preview, 0, true, profile);
         }
 
         internal int Predict(float[] input, LatentLayout layout, byte[] packet, int cursor, byte[] predicted)
