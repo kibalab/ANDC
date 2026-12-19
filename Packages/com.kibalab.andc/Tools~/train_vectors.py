@@ -40,10 +40,15 @@ def main():
     p.add_argument("--linear", action="store_true", help="Use the closed-form rotation model without quadratic terms")
     p.add_argument("--bytes", type=int, default=32)
     p.add_argument("--rank", type=int, default=128)
-    p.add_argument("--steps", type=int, default=1500)
+    p.add_argument("--calibrate", action="store_true", help="Refine a linear rotation basis for shared quantization scales on CPU")
+    p.add_argument("--steps", type=int, help="Optimization steps (180 for calibration, 1500 otherwise)")
     p.add_argument("--tolerance", type=float, required=True)
     p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     args = p.parse_args()
+    if args.calibrate and (not args.linear or args.device != "cpu"):
+        p.error("Use --calibrate with --linear --rotations on CPU")
+    if args.steps is None:
+        args.steps = 180 if args.calibrate else 1500
     if args.linear and not args.rotations:
         p.error("The linear preset is calibrated for rotations; use --rotations")
     if args.output.suffix.lower() != ".andc" or args.data.resolve() == args.test.resolve():
@@ -65,7 +70,8 @@ def main():
         test = project(test, reference)
     if train.std(0, unbiased=False).max() <= 1e-7:
         p.error("Use varying training data")
-    model = AdaptiveAutoencoder(train, args.bytes + 32, 0, args.rank, args.linear)
+    model = AdaptiveAutoencoder(train, args.bytes + 32, 0, args.rank, args.linear,
+                                calibration_steps=args.steps if args.calibrate else 0)
     if not args.linear:
         fit(model, train, args)
     export(model.cpu().eval(), train, test, args, reference)

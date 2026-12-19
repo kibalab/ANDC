@@ -59,6 +59,30 @@ python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Performer.andc 
    The importer builds the CPU model and a GPU decoder texture. Matching bone
    names alone do not make two different trained files compatible.
 
+## Lower pose error with calibration
+
+For AND2, add distinct motion captures with `--extra-poses` (repeatable).
+Include independent movements of fingers, hands and the spine. Reserve
+separate clips for evaluation. All captures must use the same joint order.
+
+```powershell
+python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Calibrated128.andc --extra-poses additional.andcposes --test test.andcposes --packet-bytes 128 --corrections 1 --linear --calibrate
+```
+
+`--calibrate` is optional. It uses 180 CPU optimization steps by default
+(override with `--steps`) and folds the learned transform into the existing
+linear encoder and decoder. There is no new network layer or packet type.
+Run this option on representative data: a narrow training set can increase
+the number of corrections for unfamiliar poses.
+
+Install the same newly trained model at both ends. Enable **Compact Layout**
+and **Bounded Error**, set **Max Degrees** to 0.20 on both ends, and choose
+**Standard** on the sender for a quality-oriented starting point. Re-export
+GPU layouts after changing the model or bound. Use **Adaptive** if reducing
+mean packet size matters more. Compare both on your own motion. The training
+command's legacy packet estimate is not the Compact/2 wire size. Allocate
+`MaxPacketSize` and send only the returned length.
+
 ## Choose a packet budget
 
 The default AND2 profile allows 96 bytes, including the Hips transform and

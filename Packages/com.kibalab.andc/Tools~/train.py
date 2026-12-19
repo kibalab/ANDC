@@ -124,20 +124,40 @@ def main():
     parser = argparse.ArgumentParser(description="Train an ANDC pose model")
     parser.add_argument("poses", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--extra-poses", type=Path, action="append", default=[],
+                        help="Add another training capture with the same joint order (repeatable)")
     parser.add_argument("--test", type=Path)
     size = parser.add_mutually_exclusive_group()
     size.add_argument("--latent", type=int, choices=range(4, 129, 4), help="Legacy AND1 latent width")
     size.add_argument("--packet-bytes", type=int, default=96, help="AND2 packet ceiling including corrections")
     parser.add_argument("--corrections", type=int, choices=range(9))
-    parser.add_argument("--linear", action="store_true", help="Fit a motion basis without the quadratic decoder or gradient steps")
-    parser.add_argument("--steps", type=int, default=3000)
+    parser.add_argument("--linear", action="store_true", help="Fit a motion basis without the quadratic decoder")
+    parser.add_argument("--calibrate", action="store_true", help="Refine the linear basis and gains for shared quantization scales on CPU")
+    parser.add_argument("--steps", type=int, help="Optimization steps (180 for calibration, 3000 otherwise)")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     args = parser.parse_args()
+    if args.calibrate and (not args.linear or args.device != "cpu"):
+        parser.error("Use --calibrate with --linear on CPU")
+    if args.steps is None:
+        args.steps = 180 if args.calibrate else 3000
     if args.steps < 1 or args.output.suffix.lower() != ".andc":
         parser.error("Use positive steps and an output ending in .andc")
     torch.manual_seed(123)
     torch.set_num_threads(4)
+    paths = [args.poses, *args.extra_poses]
+    if args.test:
+        paths.append(args.test)
+    if len({path.resolve() for path in paths}) != len(paths):
+        parser.error("Training and evaluation captures must be distinct files")
     ids, q = read(args.poses)
+    if args.extra_poses:
+        samples = [q]
+        for path in args.extra_poses:
+            extra_ids, extra = read(path)
+            if extra_ids != ids:
+                parser.error(f"Mismatched training joint layout: {path}")
+            samples.append(extra)
+        q = torch.cat(samples)
     reference = torch.linalg.eigh(torch.einsum("bji,bjk->jik", q, q))[1][:, :, -1].contiguous()
     train = project(q, reference)
     if (args.latent and args.latent >= train.shape[1]) or train.var(0, unbiased=False).max() < 1e-7:
@@ -151,14 +171,15 @@ def main():
         parser.error("Use a multiple of four with room for the header, latent and corrections (max 264)")
     if args.test:
         test_ids, test = read(args.test)
-        if test_ids != ids or args.test.resolve() == args.poses.resolve():
+        if test_ids != ids:
             parser.error("Use a separate test set with the same bone layout")
         test = project(test, reference)
     if args.latent:
         model = Autoencoder(train, args.latent)
         packet = 32 + args.latent
     else:
-        model = AdaptiveAutoencoder(train, args.packet_bytes, corrections, linear=args.linear)
+        model = AdaptiveAutoencoder(train, args.packet_bytes, corrections, linear=args.linear,
+                                    calibration_steps=args.steps if args.calibrate else 0)
         packet = model.base_bytes + 4 * corrections
     if not args.linear:
         fit(model, train, args)

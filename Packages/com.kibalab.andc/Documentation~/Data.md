@@ -198,9 +198,9 @@ python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Linear128.andc 
 For a rotation array without the Humanoid component, use
 `train_vectors.py --rotations --linear` with the normal input, output,
 validation, tolerance and byte arguments. This option does not apply to
-general float arrays or the AND1 trainer. Both linear trainers fit the
-projection on CPU without gradient steps; `--steps` and `--device` do not
-affect the fit. Training estimates do not include Compact scale search.
+general float arrays or the AND1 trainer. By default both linear trainers
+fit the projection on CPU without gradient steps. Training estimates do
+not include Compact scale search.
 
 The basis is fitted to centered joint coordinates, giving poses farther
 from the mean more weight. The encoder and decoder share inverse gains
@@ -214,6 +214,15 @@ The C# runtime caches packed weights once per model and direction, not per
 frame. This trades extra managed memory for lower CPU cost. In VRChat, the
 optional Udon bridge checks the Compact envelope. **The shader reads the
 model**, not the Udon VM. This does not run a C# model inside Udon.
+
+### Calibrated linear rotations
+
+Add `--calibrate` to either linear trainer to optimize gains and directions
+within each quantization block. This uses 180 CPU steps by default;
+`--steps` overrides that count. In the pose trainer, `--extra-poses` can
+add more motion captures. Do not reuse these captures as evaluation data.
+See [the calibration example](../README.md#lower-pose-error-with-calibration).
+Calibration changes the model fingerprint, not the decoder implementation.
 
 ## Shader access
 
