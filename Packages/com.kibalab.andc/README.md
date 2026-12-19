@@ -83,6 +83,15 @@ mean packet size matters more. Compare both on your own motion. The training
 command's legacy packet estimate is not the Compact/2 wire size. Allocate
 `MaxPacketSize` and send only the returned length.
 
+For a strict 128 B limit, try **FitBudget** with **Packet Limit** set
+to 128 and **Max Degrees** set to 0.25. This works with existing linear
+models. To compare an optional budget-aware fit on your own clips, train
+with `--linear --packet-bytes 128 --corrections 1 --budget-angle 0.25`
+instead of `--calibrate`. The optimizer estimates the cost of corrections;
+only encoding and decoding actual packets validates the result. Changing
+the model requires distributing it and re-exporting GPU layouts. Changing
+the sender's search strategy alone does not.
+
 ## Choose a packet budget
 
 The default AND2 profile allows 96 bytes, including the Hips transform and

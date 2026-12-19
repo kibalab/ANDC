@@ -336,3 +336,49 @@ calibrated presets both decoded 1,802 of 1,802 frames with zero bound
 violations. Mean errors including Hips were .077 and .063 degrees.
 The runs sampled wall-clock playback separately and do not measure network
 loss, application latency or performance in a VRChat client.
+
+## Hard packet limits
+
+Use the original 6,770-frame training capture only. The 820-frame development
+clip is for reporting. Do not substitute a model trained using Holdout.
+
+```powershell
+$lab = (Resolve-Path 'Validation~').Path
+$trainer = (Resolve-Path 'Packages/com.kibalab.andc/Tools~/train.py').Path
+$unity = 'C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Unity.exe'
+python -B $trainer "$lab/Results/train.andcposes" "$lab/Assets/Generated/Budget128.andc" --linear --packet-bytes 128 --budget-angle 0.25 --test "$lab/Results/test.andcposes"
+& $unity -batchmode -quit -force-d3d11 -projectPath $lab -executeMethod BuildProbe.Run -logFile "$lab/Results/budget-build.log" | Out-Null
+& "$lab/Results/Player/ANDC.exe" -batchmode -force-d3d11 -logFile "$lab/Results/budget-final.log" -andcStudy "$lab/Results" budget | Out-Null
+```
+
+The Player requires Linear128, the fixture rig, and the three evaluation
+captures. Include Budget128 in Assets/Generated before building to run both
+models. The older `limits` label counts full-buffer Adaptive packets at most
+128 bytes long. The `budget` label actually passes 128 to TryEncode. It
+asserts that a successful Adaptive full-buffer packet of at most 128 B
+still fits, and that FitBudget accepts every frame that fits any fixed
+profile. Failed calls must leave the output unchanged. CPU and D3D11
+readers check successful Adaptive and FitBudget packets in reverse order.
+
+Unity 2022.3.22f1 Windows x64 Mono, i9-13900K, RTX 4090, 51 non-Hips
+joints at 0.25 degrees. Encode timings in microseconds cover all 10,442
+attempts after 256 warmups per row. They exclude frame setup, reference
+comparisons, decoding and rendering. No managed allocations in timed calls.
+
+| Model / search | Holdout | Challenge | Blind | Accepted | Mean / P95 / P99 us |
+|---|---:|---:|---:|---:|---:|
+| Original Linear128 Adaptive | 3979 | 1677 | 2355 | 8011 | 50.26 / 68.40 / 92.50 |
+| Original Linear128 FitBudget | 4241 | 1756 | 2355 | 8352 | 80.47 / 158.50 / 177.40 |
+| Linear128 Adaptive | 4032 | 1688 | 2355 | 8075 | 50.54 / 69.10 / 94.50 |
+| Linear128 FitBudget | 4740 | 1833 | 2355 | 8928 | 78.03 / 171.50 / 191.80 |
+| Budget128 Adaptive | 4111 | 1823 | 2354 | 8288 | 61.27 / 67.10 / 89.90 |
+| Budget128 FitBudget | 4689 | 1930 | 2355 | 8974 | 76.70 / 171.00 / 192.40 |
+
+Baseline: eee414f. Runtime: 5b7c28d. Trainer: 2914a22. Timing is a
+single run per build, not evidence of a speedup. FitBudget adds tail
+cost. Maximum CPU and shader errors were below 0.24975 degrees. No
+new GPU token, decoder mode or reference frame is required. The unchanged
+Linear128 full-buffer Adaptive total is 1,293,191 B; Budget128 uses
+1,296,080 B. Budget128 is optional: it loses 51 fits on Holdout compared
+to the revised Linear128 FitBudget. The sets have been used for evaluation
+during development and are not a fresh generalization test.

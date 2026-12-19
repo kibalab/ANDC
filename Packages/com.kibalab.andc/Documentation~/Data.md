@@ -362,15 +362,20 @@ zero, the destination is unchanged and the caller must not send stale data.
 On the component, zero **Packet Limit** means use the supplied buffer length.
 Check **Rejected Frames**. A 51-joint preset may require 857 bytes for
 an entire raw frame, not 128. Ordinary timestamps and routing are external.
-For example, in the [bounded study](../../../Validation~/Hybrid.md#final-gate),
-even FitBudget accepted only 4,241 of 5,920 holdout frames at 128 B and
-.25 degrees. Allocate MaxPacketSize for uninterrupted output, including
+In the [budget study](../../../Validation~/Hybrid.md#hard-packet-limits),
+FitBudget with Linear128 accepted 4,740 of 5,920 holdout frames at 128 B
+and .25 degrees. Allocate MaxPacketSize for uninterrupted output, including
 the transport's separate overhead. Do not pad the transmitted array.
 
 Adaptive chooses a single profile from current latent amplitudes and
-decoder weights, using Standard for nonlinear models. FitBudget retries
-only if necessary. Smallest tries all four schedules. Standard, Compact,
-Lean and Fine force one schedule, not a hard length or a quality preset.
+decoder weights, starting from Standard for nonlinear models. If even
+the shortest possible representation cannot fit, it chooses a narrower
+profile before encoding. FitBudget stops at the first fit. If Standard
+needs too many corrections on a linear model, it may adjust up to three
+quantized coefficients and recheck the resulting packet before moving on.
+Smallest minimizes length across the four unadjusted schedules only.
+Standard, Compact, Lean and Fine force one schedule, not a hard length or
+a quality preset. No profile requires the preceding packet.
 The sender decodes the quantized bytes and checks actual angular error,
 reserving 0.00025 degrees on neural corrections for numeric differences.
 For strict reproducibility use the CPU reader. GPU arithmetic can vary
