@@ -22,9 +22,15 @@ public sealed class PlayerProbe : MonoBehaviour
             int live = Array.IndexOf(args, "-andcStream");
             if (live >= 0)
             {
-                var model = Array.Find(models, m => m.name == "Linear128");
+                int preset = Array.IndexOf(args, "-andcProfile");
+                string name = preset < 0 ? "Linear128" : args[preset + 1];
+                var search = preset < 0 ? PoseSearch.Adaptive : Enum.Parse<PoseSearch>(args[preset + 2]);
+                float limit = preset < 0 ? .25f : float.Parse(args[preset + 3], System.Globalization.CultureInfo.InvariantCulture);
+                var model = Array.Find(models, m => m.name == name);
+                if (!model) throw new InvalidOperationException($"Missing ANDC model: {name}");
+                Debug.Log($"ANDC stream: {name}, {search}, {limit} degrees");
                 gameObject.AddComponent<StreamProbe>().Begin(model, rig, clip,
-                    int.Parse(args[live + 1]), int.Parse(args[live + 2]));
+                    int.Parse(args[live + 1]), int.Parse(args[live + 2]), search, limit);
                 return;
             }
             int study = Array.IndexOf(args, "-andcStudy");

@@ -40,9 +40,10 @@ public sealed class StreamProbe : MonoBehaviour
     private byte[] _packet;
     private int _frames;
 
-    public void Begin(ANDCModel model, GameObject prefab, AnimationClip clip, int port, int fps)
+    public void Begin(ANDCModel model, GameObject prefab, AnimationClip clip, int port, int fps,
+        PoseSearch search, float maxDegrees)
     {
-        if (!model || !clip || clip.length <= 0) throw new InvalidDataException("Missing Linear128 or motion clip");
+        if (!clip || clip.length <= 0) throw new InvalidDataException("Missing motion clip");
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = fps;
         Application.runInBackground = true;
@@ -58,10 +59,10 @@ public sealed class StreamProbe : MonoBehaviour
         _motion.SetApplyFootIK(false);
         AnimationPlayableOutput.Create(_graph, "Source", src).SetSourcePlayable(_motion);
         _graph.Play();
-        var schema = ANDCSchema.BoundedPose(model.VectorModel);
+        var schema = ANDCSchema.BoundedPose(model.VectorModel, maxDegrees);
         _pose = new Quaternion[model.JointCount];
         _packet = new byte[schema.MaxPacketSize];
-        _tx = new ANDCStream(schema);
+        _tx = new ANDCStream(schema) { Search = search };
         _rx = new ANDCStream(schema);
         _input = new ANDCFrame(schema);
         _output = new ANDCFrame(schema);

@@ -257,3 +257,82 @@ VerifyVectors.Linear, Windows Mono Player, two hardware DX11 adapters
 and the integration checks above. Reproducible measurements require
 local clips and generated models. No automatic release, remote upload,
 Quest, IL2CPP or live VRChat testing.
+
+## Linear calibration
+
+The first calibration run used the same 6,770 poses as Linear128. Although
+the 820-frame development clip improved in Standard, the Adaptive 0.25
+mean packet on the three original evaluation sets increased from 123.845
+to 129.069 B with little angular improvement. This candidate was rejected.
+
+The next run added **the former Holdout** to training (6,770 + 5,920 =
+12,690 frames). Holdout no longer counts as an evaluation set. Compare
+only Challenge (2,167 frames) and Blind (2,355), totaling 4,522 frames or
+230,622 non-Hips rotations. Neither contributed to fitting. Both sets
+have already been inspected in prior experiments; this is a regression
+comparison, not a fresh blind study. Do not compare these means directly
+with the original 10,442-frame mean. Keep `test.andcposes` for development.
+
+### Reproduce
+
+Use the fixtures from this lab, the existing Linear128 baseline and
+the same 51-joint layout. From the implementation repository root:
+
+```powershell
+$lab = (Resolve-Path 'Validation~').Path
+$trainer = 'Packages/com.kibalab.andc/Tools~/train.py'
+$options = @('--extra-poses', "$lab/Results/holdout.andcposes", '--test', "$lab/Results/test.andcposes", '--packet-bytes', '128', '--corrections', '1', '--linear')
+python $trainer "$lab/Results/train.andcposes" "$lab/Assets/Generated/Extended128.andc" @options
+python $trainer "$lab/Results/train.andcposes" "$lab/Assets/Generated/Calibrated128.andc" @options --calibrate
+```
+
+Import and run `BuildProbe.Run`, then execute:
+
+```powershell
+& "$lab/Results/Player/ANDC.exe" -batchmode -force-d3d11 -logFile "$lab/Results/calibration.log" -andcStudy "$lab/Results" calibration
+python -B -m unittest discover -s Validation~ -p 'test_*.py'
+```
+
+`calibration.csv` and `calibration-bones.csv` contain per-set results.
+All three models use 92 coefficients. Extended128 isolates the effect of
+adding clips. Calibrated128 also changes the allocation floor to 0.001 and
+importance exponent to 0.7. It trains gains and rotations within each
+shared-exponent block, using a Cayley transform of a skew-symmetric
+matrix. The inverse rotation and reciprocal gains are folded into the
+decoder. The retained subspace does not change when the gains and
+rotations change. The objective minimizes a proxy for quantization noise:
+the log of mean summed squared block demand times decoder column energy,
+with a penalty on log-gain shifts. This is not a bound. The normal
+Compact/2 verification and fallback still decide which bytes to send.
+
+### Windows x64 Mono results
+
+Unity 2022.3.22f1, D3D11. Frame-weighted means over Challenge and Blind.
+Maximum angle is across both sets. The last column counts complete packets
+larger than 128 B, not transport loss. All runs used full output buffers.
+
+| Model | Search | Bound (deg) | Mean / max (deg) | Mean reach (mm) | Mean B | >128 B |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Linear128 | Adaptive | .25 | .073758 / .249745 | 1.269 | 120.860 | 490 |
+| Extended128 | Adaptive | .25 | .066940 / .249738 | 1.178 | 119.016 | 5 |
+| Calibrated128 | Adaptive | .25 | .067426 / .249717 | 1.050 | 118.486 | 0 |
+| Calibrated128 | Adaptive | .20 | .062191 / .199746 | .971 | 120.008 | 17 |
+| Linear128 | Standard | .20 | .065166 / .199746 | 1.148 | 125.649 | 584 |
+| Extended128 | Standard | .20 | .058376 / .199746 | 1.074 | 123.624 | 227 |
+| Calibrated128 | Standard | .20 | .051681 / .199728 | .917 | 122.356 | 17 |
+| Calibrated128 | Standard | .15 | .049490 / .149748 | .858 | 124.008 | 379 |
+
+At fixed Standard / .20, the new model reduces angular MAE by 20.7%
+relative to Linear128 and 11.5% relative to Extended128. Against the
+original Adaptive / .25 configuration, the new Standard / .20 combination
+reduces MAE by 29.9% at 1.24% more bytes. P95 angular error went from
+.17419 to .13256 degrees on Challenge and .15723 to .10921 on Blind.
+The .20 candidate peaked at 132 B on the two motion sets and 256 B on
+separate synthetic stress. All bounded runs checked actual angular limits,
+including Hips. No measured calls allocated managed memory.
+
+In a separate 30-second 60 Hz development-clip loopback, the original and
+calibrated presets both decoded 1,802 of 1,802 frames with zero bound
+violations. Mean errors including Hips were .077 and .063 degrees.
+The runs sampled wall-clock playback separately and do not measure network
+loss, application latency or performance in a VRChat client.

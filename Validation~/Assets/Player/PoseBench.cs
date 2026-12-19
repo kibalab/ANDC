@@ -147,7 +147,8 @@ public sealed class PoseBench
         Array.Sort(reach);
         double mean = size.Average();
         int violations = errors.Count(e => e > 0.25);
-        if (_source?.Schema.IsBoundedCompact == true && (violations != 0 || maxHip > .25 || jitter > .00001))
+        if (_source?.Schema.IsBoundedCompact == true &&
+            (errors.Last() > _source.Schema[2].tolerance || maxHip > _source.Schema[1].tolerance || jitter > .00001))
             throw new Exception("Bound violation: " + split);
         log.WriteLine(string.Join(",", split, _name, count, size.First(), mean, Percentile(size,.95), Percentile(size,.99),
             size.Last(), 100 * (1 - mean / (28 + n * 16)), size.Count(v => v > 128), errors.Average(),
@@ -191,6 +192,39 @@ public sealed class PoseBench
         return samples;
     }
 
+    private static void CompareCalibration(ANDCModel[] models, Animator rig, string root,
+        TextWriter log, TextWriter perBone)
+    {
+        var baseline = models[0];
+        foreach (var candidate in models)
+        {
+            if (baseline.JointCount != candidate.JointCount || baseline.PacketSize != candidate.PacketSize ||
+                !candidate.VectorModel.IsLinear || candidate.LatentSize != baseline.LatentSize)
+                throw new InvalidDataException("Calibration needs matching linear model dimensions and packet budgets");
+            for (int i = 0; i < baseline.JointCount; i++)
+                if (baseline.Joint(i) != candidate.Joint(i)) throw new InvalidDataException("Joint order");
+        }
+
+        var cases = from m in models
+                    from search in new[] { PoseSearch.Adaptive, PoseSearch.Standard }
+                    from limit in new[] { .25f, .20f, .15f }
+                    select new PoseBench($"{m.name}-{search}-{limit:F2}", m,
+                        ANDCSchema.BoundedPose(m.VectorModel, limit), search);
+        var tests = cases.ToArray();
+        var challenge = Read(root, "challenge", baseline);
+        foreach (var split in new[] { "challenge", "blind", "still", "micro", "fingers", "cut" })
+        {
+            var samples = split switch
+            {
+                "challenge" => challenge,
+                "blind" => Read(root, split, baseline),
+                _ => Stress(challenge, baseline, split)
+            };
+            foreach (var test in tests) test.Measure(split, samples, rig, log, perBone);
+            Debug.Log($"ANDC CALIBRATION {split} frames={samples.Length / baseline.JointCount}");
+        }
+    }
+
     public static void Run(ANDCModel[] models, GameObject prefab, string root, string label)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -206,6 +240,14 @@ public sealed class PoseBench
         perBone.WriteLine("set,model,joint,maxDegrees");
         var rig = UnityEngine.Object.Instantiate(prefab).GetComponent<Animator>();
         rig.Rebind();
+        if (label == "calibration")
+        {
+            var candidates = new[] { model, models.Single(m => m.name == "Extended128"),
+                models.Single(m => m.name == "Calibrated128") };
+            CompareCalibration(candidates, rig, root, log, perBone);
+            UnityEngine.Object.Destroy(rig.gameObject);
+            return;
+        }
         var legacy = models.Single(m => m.name == "Adaptive128");
         int n = model.JointCount;
         ANDCSchema Standard(ANDCField field) => new ANDCSchema(DecoderTarget.Gpu,

@@ -13,6 +13,13 @@ From the repository root run:
 python Validation~/stream.py --fps 60
 ```
 
+To compare the low-error preset, build the Player with `Calibrated128.andc`
+as described in the [calibration study](Hybrid.md#linear-calibration).
+Run `python Validation~/stream.py --calibrated --fps 60 --seconds 30`.
+This selects Calibrated128, Standard and a 0.20 degree limit. Confirm
+the selected settings in `Results/stream.log` after rebuilding the Player.
+Without this flag, the original Linear128 / Adaptive / 0.25 run is unchanged.
+
 Use Python 3.10+ and an ANSI terminal of at least 64 columns by 14 rows.
 Space freezes only the display, R resets the counters and Q quits, leaving
 the overall results in the terminal. Use `--seconds 30` to end a run
@@ -27,7 +34,7 @@ packet CRC32 independently. No TSMP transport or video encoder is involved.
 
 Live timings, average frame sizes, bitrates and joint errors use the last
 second and refresh five times per second. The decoded count and frames
-over the 0.25 degree bound are cumulative. Times exclude animation, pose
+over the selected angular bound are cumulative. Times exclude animation, pose
 application and terminal display. Packet sizes include CRC32 but exclude
 localhost telemetry. Both sides of the bitrate comparison use the same
 emitted frames, including packets that failed to decode. Rejected inputs

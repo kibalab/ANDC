@@ -1,6 +1,6 @@
 import unittest
 
-from stream import Sample, Stats, report
+from stream import CALIBRATED, Sample, Stats, report
 
 
 def sample(index, size=50, valid=True):
@@ -12,6 +12,18 @@ def summary(stats):
 
 
 class StreamTests(unittest.TestCase):
+    def test_calibration_checks_its_own_bound(self):
+        frame = sample(1)
+        frame.peak = 0.21
+        baseline = Stats()
+        baseline.add(frame)
+        self.assertFalse(baseline.failed)
+        stats = Stats(profile=CALIBRATED)
+        stats.add(frame)
+        self.assertTrue(stats.failed)
+        self.assertIn("1 over 0.20°", summary(stats))
+        self.assertIn("Calibrated128", summary(stats))
+
     def test_rejection_does_not_inflate_savings(self):
         stats = Stats()
         stats.add(sample(1))

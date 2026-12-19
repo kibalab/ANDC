@@ -19,6 +19,17 @@ BOLD, DIM = "1", "90"
 GREEN, CYAN, PINK = "38;5;149", "38;5;80", "38;5;204"
 
 
+@dataclass(frozen=True)
+class Profile:
+    model: str
+    search: str
+    limit: float
+
+
+BASELINE = Profile("Linear128", "Adaptive", 0.25)
+CALIBRATED = Profile("Calibrated128", "Standard", 0.20)
+
+
 @dataclass
 class Sample:
     index: int
@@ -63,7 +74,8 @@ class Timings:
 
 
 class Stats:
-    def __init__(self, first_index=1):
+    def __init__(self, first_index=1, profile=BASELINE):
+        self.profile = profile
         self.encode, self.decode = Timings(), Timings()
         self.next_index = first_index
         self.missing = 0
@@ -97,7 +109,7 @@ class Stats:
             self.decode.add(frame.decode)
             self.error += frame.mean
             self.peak = max(self.peak, frame.peak)
-            if not frame.peak <= 0.25:
+            if not frame.peak <= self.profile.limit:
                 self.violations += 1
 
 
@@ -129,13 +141,13 @@ def report(stats, total, state, color):
     minutes, seconds = divmod(int(total.elapsed), 60)
     accepted, attempts = total.decode.count, total.expected
     decoded = style(f"{accepted:,}/{attempts:,}", GREEN if accepted == attempts else PINK)
-    bad = style(f"{total.violations:,} over 0.25°", PINK if total.violations else DIM)
+    bad = style(f"{total.violations:,} over {total.profile.limit:.2f}°", PINK if total.violations else DIM)
     rejected = total.encode.count - total.sent
     invalid = total.sent - accepted
     losses = f"{rejected:,} rejected   {invalid:,} invalid   {total.missing:,} missing"
     return [
         style("&C  Adaptive Neural Data Compression"),
-        f"    Linear128   52 joints   {fps:.1f} fps   " + style(state, DIM),
+        f"    {total.profile.model}   52 joints   {fps:.1f} fps   " + style(state, DIM),
         "",
         style(f"{'Method':<10}{'Mean':>12}{'StdDev':>12}{'Min':>12}{'Max':>12}"),
         timing("Encode", stats.encode),
@@ -169,8 +181,8 @@ def keypress():
     return ""
 
 
-def run(pipe, duration, live):
-    total = Stats()
+def run(pipe, duration, live, profile):
+    total = Stats(profile=profile)
     window = deque()
     frozen = False
     redraw = .2
@@ -198,7 +210,7 @@ def run(pipe, duration, live):
             frame = read_frame(pipe)
             key = keypress()
             if key == "r":
-                total = Stats(frame.index)
+                total = Stats(frame.index, profile)
                 window.clear()
                 frozen = False
             total.add(frame)
@@ -210,7 +222,7 @@ def run(pipe, duration, live):
             if key == " ":
                 frozen = not frozen
             if live and (key in (" ", "r") or (not frozen and frame.seconds >= redraw)):
-                stats = Stats(window[0].index)
+                stats = Stats(window[0].index, profile)
                 for sample in window:
                     stats.add(sample)
                 display(stats, "paused" if frozen else "last 1s")
@@ -229,7 +241,9 @@ def main():
     parser.add_argument("--fps", type=int, choices=(30, 60, 90, 120), default=60)
     parser.add_argument("--seconds", type=int, default=0, help="Stop after N seconds; default: until Q")
     parser.add_argument("--live", action="store_true", help="Keep live ANSI updates when piping output")
+    parser.add_argument("--calibrated", action="store_true", help="Use Calibrated128, Standard, 0.20 degrees")
     args = parser.parse_args()
+    profile = CALIBRATED if args.calibrated else BASELINE
     if not PLAYER.exists():
         parser.error("Build the Validation~ Player with BuildProbe.Run first.")
     with socket.socket() as server:
@@ -238,13 +252,14 @@ def main():
         server.settimeout(20)
         log = ROOT / "Results" / "stream.log"
         cmd = [str(PLAYER), "-batchmode", "-force-d3d11", "-logFile", str(log),
-               "-andcStream", str(server.getsockname()[1]), str(args.fps)]
+               "-andcStream", str(server.getsockname()[1]), str(args.fps),
+               "-andcProfile", profile.model, profile.search, str(profile.limit)]
         proc = subprocess.Popen(cmd, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             conn, _ = server.accept()
             with conn, conn.makefile("rb") as pipe:
                 conn.settimeout(5)
-                return run(pipe, args.seconds, args.live or sys.stdout.isatty())
+                return run(pipe, args.seconds, args.live or sys.stdout.isatty(), profile)
         except (OSError, struct.error, EOFError, ValueError) as exc:
             raise SystemExit(f"Unity stream interrupted: {exc}. Check {log}") from exc
         finally:
