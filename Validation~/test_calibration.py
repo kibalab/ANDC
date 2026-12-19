@@ -40,6 +40,22 @@ class CalibrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AdaptiveAutoencoder(self.poses, 64, 1, linear=True, calibration_steps=-1)
 
+    def test_budget_calibration(self):
+        options = dict(linear=True, calibration_steps=8, budget_angle=.25)
+        base = AdaptiveAutoencoder(self.poses, 64, 1, linear=True)
+        model = AdaptiveAutoencoder(self.poses, 64, 1, **options)
+        repeat = AdaptiveAutoencoder(self.poses, 64, 1, **options)
+        self.assertEqual(base.layout, model.layout)
+        torch.testing.assert_close(model.state_dict(), repeat.state_dict(), rtol=0, atol=0)
+        k = model.encoder.out_features
+        torch.testing.assert_close(model.decoder.weight[:, :k] @ model.encoder.weight,
+                                   base.decoder.weight[:, :k] @ base.encoder.weight, atol=2e-6, rtol=1e-5)
+        self.assertEqual(model.decoder.weight[:, k:].count_nonzero().item(), 0)
+        self.assertTrue(torch.isfinite(model(self.poses)).all())
+        for angle in (.00025, float("nan"), 181):
+            with self.assertRaises(ValueError):
+                AdaptiveAutoencoder(self.poses, 64, 1, linear=True, calibration_steps=1, budget_angle=angle)
+
 
 if __name__ == "__main__":
     unittest.main()

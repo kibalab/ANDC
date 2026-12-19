@@ -132,14 +132,19 @@ def main():
     size.add_argument("--packet-bytes", type=int, default=96, help="AND2 packet ceiling including corrections")
     parser.add_argument("--corrections", type=int, choices=range(9))
     parser.add_argument("--linear", action="store_true", help="Fit a motion basis without the quadratic decoder")
-    parser.add_argument("--calibrate", action="store_true", help="Refine the linear basis and gains for shared quantization scales on CPU")
-    parser.add_argument("--steps", type=int, help="Optimization steps (180 for calibration, 3000 otherwise)")
+    calibration = parser.add_mutually_exclusive_group()
+    calibration.add_argument("--calibrate", action="store_true", help="Refine the linear basis and gains for shared quantization scales on CPU")
+    calibration.add_argument("--budget-angle", type=float, help="Optimize estimated correction pressure for a Compact/2 angular bound in degrees")
+    parser.add_argument("--steps", type=int, help="Optimization steps (120 for budget, 180 for calibration, 3000 otherwise)")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     args = parser.parse_args()
-    if args.calibrate and (not args.linear or args.device != "cpu"):
-        parser.error("Use --calibrate with --linear on CPU")
+    budget = args.budget_angle is not None
+    if (args.calibrate or budget) and (not args.linear or args.device != "cpu"):
+        parser.error("Calibration requires --linear on CPU")
+    if budget and not .00025 < args.budget_angle <= 180:
+        parser.error("Use an angle greater than .00025 and at most 180 degrees")
     if args.steps is None:
-        args.steps = 180 if args.calibrate else 3000
+        args.steps = 120 if budget else 180 if args.calibrate else 3000
     if args.steps < 1 or args.output.suffix.lower() != ".andc":
         parser.error("Use positive steps and an output ending in .andc")
     torch.manual_seed(123)
@@ -179,16 +184,19 @@ def main():
         packet = 32 + args.latent
     else:
         model = AdaptiveAutoencoder(train, args.packet_bytes, corrections, linear=args.linear,
-                                    calibration_steps=args.steps if args.calibrate else 0)
+                                    calibration_steps=args.steps if args.calibrate or budget else 0,
+                                    budget_angle=args.budget_angle)
         packet = model.base_bytes + 4 * corrections
     if not args.linear:
         fit(model, train, args)
     model = model.cpu().eval()
     save(model, args.output, ids, reference)
-    print(f"train frames={len(train)} joints={len(ids)} latent={model.encoder.out_features} max packet={packet} bytes")
+    print(f"train frames={len(train)} joints={len(ids)} latent={model.encoder.out_features} fixed packet={packet} bytes")
+    if budget:
+        print(f"Compact/2 training target: {args.packet_bytes} bytes at {args.budget_angle} deg; verify actual lengths in the Player")
     if args.test:
         print(f"test frames={len(test)}")
-        evaluate(model, test, packet, corrections)
+        evaluate(model, test, packet, 0 if budget else corrections)
 
 
 def fit(model, train, args):
