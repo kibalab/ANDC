@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using K13A.ANDC;
 using UnityEngine;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 public static class BoundedProbe
 {
@@ -19,6 +20,97 @@ public static class BoundedProbe
             for (int j = 0; j < 8; j++) crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xedb88320u;
         }
         BitConverter.GetBytes(~crc).CopyTo(packet, n - 4);
+    }
+
+    public static void Budget(ANDCModel[] models, Shader shader, string root)
+    {
+        foreach (string name in new[] { "Linear128", "Budget128" })
+        {
+            var model = models.SingleOrDefault(m => m.name == name);
+            if (!model && name != "Linear128") continue;
+            var schema = ANDCSchema.BoundedPose(model.VectorModel, .25f);
+            var source = new ANDCFrame(schema);
+            var destination = new ANDCFrame(schema);
+            var rx = new ANDCStream(schema);
+            var packet = new byte[schema.MaxPacketSize];
+            Check(source.TrySet(0, Vector3.zero) && source.TrySet(1, Quaternion.identity));
+            var samples = new[] { "holdout", "challenge", "blind" }.Select(s => PoseBench.Read(root, s, model)).ToArray();
+            var poses = samples.SelectMany(split => split).ToArray();
+            int joints = model.JointCount, frames = poses.Length / joints;
+            var adaptive = new bool[frames];
+            using var gpu = new NeuralProbe(shader, model.VectorModel, 0, true);
+            foreach (var policy in new[] { PoseSearch.Standard, PoseSearch.Adaptive, PoseSearch.FitBudget })
+            {
+                var tx = new ANDCStream(schema) { Search = policy };
+                var times = new long[frames];
+                var packets = new byte[frames][];
+                var accepted = new int[samples.Length];
+                int total = 0, bytes = 0, full = 0;
+                long gc = 0;
+                for (int i = -256; i < frames; i++)
+                {
+                    int index = i < 0 ? (-i * 101) % frames : i;
+                    Check(source.TrySetArray<Quaternion>(2, poses.AsSpan(index * joints, joints)));
+                    if (i >= 0 && policy == PoseSearch.Adaptive)
+                    {
+                        Check(tx.TryEncode(source, packet, out int n));
+                        full += n;
+                    }
+                    Array.Fill(packet, (byte)177);
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    long start = Stopwatch.GetTimestamp();
+                    bool ok = tx.TryEncode(source, packet, 0, 128, out int size);
+                    long elapsed = Stopwatch.GetTimestamp() - start;
+                    if (i < 0) continue;
+                    times[i] = elapsed;
+                    gc += GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (policy == PoseSearch.Adaptive) adaptive[i] = ok;
+                    if (policy == PoseSearch.FitBudget) Check(ok || !adaptive[i]);
+                    if (!ok)
+                    {
+                        Check(size == 0 && packet.All(b => b == 177));
+                        continue;
+                    }
+                    Check(size > 0 && size <= 128);
+                    packets[i] = packet.AsSpan(0, size).ToArray();
+                    bytes += size;
+                    total++;
+                    accepted[i * joints < samples[0].Length ? 0 : i * joints < samples[0].Length + samples[1].Length ? 1 : 2]++;
+                }
+                Array.Sort(times);
+                double us = 1e6 / Stopwatch.Frequency;
+                Debug.Log($"ANDC BUDGET {name} {policy} frames={frames} accepted={total} sets={string.Join("/", accepted)} " +
+                    $"bytes={bytes} full={full} gc={gc} meanUs={times.Average()*us:F2} p95Us={times[frames*95/100]*us:F2} p99Us={times[frames*99/100]*us:F2}");
+                Check(gc == 0 && total > 0);
+                float peak = 0, gpuPeak = 0;
+                for (int i = frames - 1; i >= 0; i--)
+                {
+                    var p = packets[i];
+                    if (p == null) continue;
+                    Check(rx.TryDecode(p, p.Length, destination));
+                    Check(destination.TryGetArray<Quaternion>(2, out var result));
+                    var rendered = policy == PoseSearch.Standard ? null : gpu.ReadPose(p, p.Length);
+                    for (int j = 0; j < joints; j++)
+                    {
+                        var original = poses[i * joints + j];
+                        peak = Math.Max(peak, Angle(result[j], original));
+                        if (rendered == null) continue;
+                        Vector4 q = rendered[j];
+                        gpuPeak = Math.Max(gpuPeak, Angle(new Quaternion(q.x, q.y, q.z, q.w), original));
+                    }
+                }
+                Debug.Log($"ANDC BUDGET {name} {policy} peak={peak:F7} gpuPeak={gpuPeak:F7}");
+            }
+        }
+    }
+
+    private static float Angle(Quaternion value, Quaternion original)
+    {
+        Check(Math.Abs(Quaternion.Dot(value, value) - 1) < .0001f);
+        var d = Quaternion.Inverse(value) * original;
+        float angle = 2 * Mathf.Rad2Deg * Mathf.Atan2(new Vector3(d.x,d.y,d.z).magnitude, Mathf.Abs(d.w));
+        Check(angle <= .25f);
+        return angle;
     }
 
     public static void Limits(ANDCModel model, string root)

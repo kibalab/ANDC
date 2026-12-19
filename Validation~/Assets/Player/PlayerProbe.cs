@@ -36,7 +36,9 @@ public sealed class PlayerProbe : MonoBehaviour
             int study = Array.IndexOf(args, "-andcStudy");
             if (study >= 0)
             {
-                PoseBench.Run(models, rig, args[study + 1], args[study + 2]);
+                if (args[study + 2] == "budget")
+                    BoundedProbe.Budget(models, dataShader, args[study + 1]);
+                else PoseBench.Run(models, rig, args[study + 1], args[study + 2]);
                 Application.Quit(0);
                 return;
             }

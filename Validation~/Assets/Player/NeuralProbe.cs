@@ -128,6 +128,16 @@ public sealed class NeuralProbe : IDisposable
             if (!_output.Bytes(i).SequenceEqual(_randomAccess.Bytes(i))) throw new Exception("History dependency");
     }
 
+    public Vector4[] ReadPose(byte[] data, int size)
+    {
+        Array.Copy(data, _buffer, size);
+        _material.SetInteger("_PacketBytes", size);
+        _material.SetInteger("_Field", 2);
+        _packet.LoadRawTextureData(_buffer);
+        _packet.Apply(false);
+        return Read();
+    }
+
     private Vector4[] Read()
     {
         Graphics.Blit(null, _rt, _material);
