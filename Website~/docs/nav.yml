@@ -1,16 +1,27 @@
 - index
 - title: Getting started
   pages:
+    - why
     - quickstart
+    - architecture
+- title: Guides
+  pages:
     - schema
     - streaming
-- title: Encoding and decoding
-  pages:
     - compression
-    - training
     - poses
     - shaders
+- title: Learned models
+  pages:
+    - training
+    - models
 - title: Reference
   pages:
+    - csharp
+    - hlsl
     - packets
+- title: Validation
+  pages:
     - measurement
+    - benchmarks
+    - troubleshooting

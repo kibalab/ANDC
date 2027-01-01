@@ -37,11 +37,4 @@ For example, a 260 B source and 93 B packet save 64.23% (2.80:1). If instead onl
 
 ## Diagnose unexpected results {#diagnose-unexpected-results}
 
-| Symptom | Check first |
-| --- | --- |
-| A setter fails | Type, index, element count and UTF-8 byte capacity. Clear stale values explicitly. |
-| Encode returns false | Same local schema instance, available space after offset, full required fields for Compact, and the hard budget. |
-| Decode returns false | Compare fingerprints, actual unpadded length and CRC. Confirm the layout at both ends. |
-| No neural blocks | Check target, model shape, full array length and correction cost. Constant blocks bypass the predictor. |
-| Shader returns zero | Distinguish a failed lookup from zero. Check texture format, field index, schema and the CRC pass. |
-| Hand drifts despite small angular error | Compare hierarchy, local axes and parent rotations. Measure endpoint distance separately. |
+[Troubleshoot by symptom](troubleshooting.md) · [Compare recorded results](benchmarks.md)

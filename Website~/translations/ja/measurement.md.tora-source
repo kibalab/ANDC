@@ -1,4 +1,4 @@
-Tora translation review v1 4e4b43ad851eeee1d0327c76b58b9697cf846c5c2f6c36e5223d4c230a1d96e6
+Tora translation review v1 7f4ea7575d21b13c02bfa563b2d380d61e827c44a75d97310a36759ae56e6389
 # Measurement and diagnostics
 
 ## Measure accepted and rejected updates {#measure-accepted-and-rejected-updates}
@@ -38,11 +38,4 @@ For example, a 260 B source and 93 B packet save 64.23% (2.80:1). If instead onl
 
 ## Diagnose unexpected results {#diagnose-unexpected-results}
 
-| Symptom | Check first |
-| --- | --- |
-| A setter fails | Type, index, element count and UTF-8 byte capacity. Clear stale values explicitly. |
-| Encode returns false | Same local schema instance, available space after offset, full required fields for Compact, and the hard budget. |
-| Decode returns false | Compare fingerprints, actual unpadded length and CRC. Confirm the layout at both ends. |
-| No neural blocks | Check target, model shape, full array length and correction cost. Constant blocks bypass the predictor. |
-| Shader returns zero | Distinguish a failed lookup from zero. Check texture format, field index, schema and the CRC pass. |
-| Hand drifts despite small angular error | Compare hierarchy, local axes and parent rotations. Measure endpoint distance separately. |
+[Troubleshoot by symptom](troubleshooting.md) · [Compare recorded results](benchmarks.md)

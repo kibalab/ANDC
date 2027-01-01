@@ -66,3 +66,32 @@ bool ReadLevel(uint byteCount, uint index, out float level)
 ## 전용 포즈 포맷 {#dedicated-pose-format}
 
 `ANDC/Decode Pose`와 `ANDC.cginc`는 Compact가 아닌 전용 AND1/AND2 패킷용입니다. `model.DecoderTexture`를 `_ANDCWeights`에 연결하고 폭 `model.JointCount + 2`, 높이 1인 선형 `ARGBFloat` 타깃에 Blit합니다. 픽셀 0은 Hips 위치와 w의 유효성 플래그, 픽셀 1은 Hips 회전, 픽셀 2 + i는 i번째 관절의 로컬 회전입니다. 출력은 변형된 정점이 아니라 로컬 변환 데이터입니다.
+
+`CompactPose`가 아닌 **전용** `ANDCCodec`과 함께 사용합니다. 임포트한 `ANDCModel model`에 대해 다음 버퍼를 한 번만 준비합니다.
+
+```csharp
+var codec = new ANDCCodec(model);
+var bytes = new byte[model.PacketSize];
+var input = new Texture2D(bytes.Length / 4, 1, TextureFormat.RGBA32, false, true)
+{
+    filterMode = FilterMode.Point
+};
+var output = new RenderTexture(model.JointCount + 2, 1, 0,
+    RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+output.filterMode = FilterMode.Point;
+material.SetTexture("_ANDCWeights", model.DecoderTexture);
+```
+
+매번 `model.Joint(i)` 순서대로 관절별 로컬 회전을 하나씩 넘깁니다. 셰이더는 행 너비로 바이트 길이를 계산하므로 버퍼 너비를 고정하고 남은 보정 슬롯을 0으로 채웁니다.
+
+```csharp
+if (codec.TryEncode(hipsPosition, hipsRotation, rotations, bytes, out int used))
+{
+    System.Array.Clear(bytes, used, bytes.Length - used);
+    input.LoadRawTextureData(bytes);
+    input.Apply(false, false);
+    Graphics.Blit(input, output, material);
+}
+```
+
+수신한 바이트는 패딩 전에 무결성과 길이를 확인하세요. 유효 표시가 없거나 유한하지 않은 성분 또는 영 쿼터니언이 있으면 정상 포즈를 덮어쓰지 마세요. 종료 시 `output`을 Release한 후 파괴하고 `input`도 파괴합니다. 가중치는 모델 소유입니다. [HLSL 함수](hlsl.md#pose)

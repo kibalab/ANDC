@@ -55,3 +55,5 @@ if (pose.TrySet(0, hips.localPosition) &&
 | `Standard`, `Compact`, `Lean`, `Fine` | 각각 모델의 기본 폭 사용, 마지막 여덟 그룹 축소, 전체 그룹 축소, 전체 그룹 확대를 지정합니다. |
 
 탐색 방식만 바꿀 때는 송신측만 바꾸면 됩니다. 모델이나 각도 한도를 바꾸면 양쪽의 레이아웃을 다시 만듭니다. 관절별 교체 기능을 쓰기 전에 수신측을 업데이트하고 [셰이더](shaders.md)를 다시 컴파일하세요. 0.2.0 이전 Compact/2 리더는 제어 바이트의 비트 7을 거부할 수 있습니다.
+
+[셰이더에서 전용 포즈 읽기](shaders.md#dedicated-pose-format)

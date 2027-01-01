@@ -1,4 +1,4 @@
-Tora translation review v1 f4875fe70244e9482a065be3d85c6b19d26c4fbdd193a1dcb8a1f31377cbb3c4
+Tora translation review v1 76e0c5ec53df1bc4d253a9326be6e4c96a4453dd17695c3d10bad73eb1cc93c6
 # Humanoid poses
 
 Use an `AND2` [trained model](training.md) to encode Hips local position and rotation plus the local rotations of the mapped non-Hips joints. A character's scene root, scale, morph targets and constraints are not part of this pose. Send additional values in a separate schema when needed.
@@ -56,3 +56,5 @@ For a hard limit set `byteBudget` on the bounded component or supply the budget 
 | `Standard`, `Compact`, `Lean`, `Fine` | Force the model widths, reduce the last eight groups, reduce all groups, or increase all groups, respectively. |
 
 Changing the search is sender-only. Changing the model or angle limit requires a new shared layout. Before using joint-level replacements, update readers and recompile [shaders](shaders.md): pre-0.2.0 Compact/2 readers can reject control bit 7.
+
+[Read a dedicated pose in a shader](shaders.md#dedicated-pose-format)

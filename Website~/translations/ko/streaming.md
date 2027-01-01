@@ -47,18 +47,49 @@ public sealed class ChannelWriter
 
 ## 패킷이 유효할 때만 반영하기 {#receive-atomically}
 
-`decoder = new ANDCStream(schema)`와 `received = new ANDCFrame(schema)`에는 **같은 로컬 스키마 인스턴스**를 전달합니다. 다른 프로세스에서는 같은 정의로 별도 인스턴스를 만듭니다. 아래 `Apply`는 `int`와 `ReadOnlySpan<float>`를 받는 애플리케이션 콜백입니다.
+스트림과 프레임에는 **같은 로컬 스키마 인스턴스**를 넘깁니다. 다른 프로세스에서는 동일한 정의로 별도 인스턴스를 만듭니다. 아래 예제는 순서대로 도착한 패킷을 읽고 마지막으로 받은 레벨을 복사해 보관합니다.
 
 ```csharp
-if (!decoder.TryDecode(buffer, offset, length, received))
-    return;
+using System;
+using K13A.ANDC;
 
-if (received.TryGet(0, out int id) &&
-    received.TryGetArray<float>(1, out var levels))
+public sealed class ChannelReader
 {
-    Apply(id, levels);
+    readonly ANDCStream decoder;
+    readonly ANDCFrame received;
+    readonly float[] levels;
+    int count;
+
+    public int Sequence { get; private set; }
+    public bool HasLevels { get; private set; }
+    public ReadOnlySpan<float> Levels => levels.AsSpan(0, count);
+
+    public ChannelReader(ANDCSchema schema)
+    {
+        decoder = new ANDCStream(schema);
+        received = new ANDCFrame(schema);
+        levels = new float[schema.FieldCapacity(1) / sizeof(float)];
+    }
+
+    public bool Read(byte[] buffer, int offset, int length)
+    {
+        if (!decoder.TryDecode(buffer, offset, length, received) ||
+            !received.TryGet(0, out int id))
+            return false;
+
+        Sequence = id;
+        HasLevels = received.TryGetArray<float>(1, out var current);
+        if (HasLevels)
+        {
+            current.CopyTo(levels);
+            count = current.Length;
+        }
+        return true;
+    }
 }
 ```
+
+시퀀스 1, 2, 3에 각각 `[0.5f]`, `null`, `Array.Empty<float>()`를 전송해 보세요. 2번은 `Sequence`만 갱신하고 레벨 한 개를 유지합니다(`HasLevels == false`). 3번은 빈 배열을 받아 레벨을 비웁니다(`HasLevels == true`). 읽기에 실패하면 외부에 노출된 상태는 바뀌지 않습니다.
 
 디코더는 작업용 메모리에서 패킷을 검사하고 성공한 경우에만 `received`와 저장소를 교환합니다. 실패하면 마지막 성공 프레임이 유지됩니다. 성공하면 필드 존재 여부까지 **통째로 교체**합니다. 생략된 필드의 이전 값을 유지하려면 애플리케이션이 따로 보관하세요.
 

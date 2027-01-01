@@ -16,6 +16,8 @@ python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Levels.andc -
 
 `--bytes` sets the latent budget (4 to 200 in steps of 4), not the complete packet length. `--rank` accepts 4 to 128 in steps of 4. Use `--rotations` for unit xyzw groups or matched `.andcposes` files; tolerance then uses degrees.
 
+Rotation training needs **at least two rotations per row**: 8 to 1,024 columns in groups of four, or two or more mapped joints in an `.andcposes` file. A rotation gives three model features, below the minimum latent width of four on its own. For a single joint, use a `Quaternion` field without training.
+
 Copy `Levels.andc` into `Assets`. The `ANDV` header selects the `ANDCVectorModel` importer. Assign that asset to `levelsModel` in this example:
 
 ```csharp

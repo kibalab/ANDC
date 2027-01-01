@@ -55,3 +55,5 @@ For a hard limit set `byteBudget` on the bounded component or supply the budget 
 | `Standard`, `Compact`, `Lean`, `Fine` | Force the model widths, reduce the last eight groups, reduce all groups, or increase all groups, respectively. |
 
 Changing the search is sender-only. Changing the model or angle limit requires a new shared layout. Before using joint-level replacements, update readers and recompile [shaders](shaders.md): pre-0.2.0 Compact/2 readers can reject control bit 7.
+
+[Read a dedicated pose in a shader](shaders.md#dedicated-pose-format)

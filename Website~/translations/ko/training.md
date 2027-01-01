@@ -16,6 +16,8 @@ python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Levels.andc -
 
 `--bytes`는 전체 패킷이 아닌 잠재값의 예산입니다. 4~200의 4의 배수를 지정합니다. `--rank`는 4~128의 4의 배수입니다. 단위 쿼터니언 xyzw 묶음이나 동일한 구성을 가진 `.andcposes` 파일에는 `--rotations`를 추가합니다. 이때 허용 오차의 단위는 도입니다.
 
+회전 학습에는 **행마다 회전이 최소 두 개** 필요합니다. 4열씩 묶은 8~1,024열 데이터나 매핑된 관절이 2개 이상인 `.andcposes` 파일을 사용하세요. 회전 하나의 특징은 3개로 잠재 벡터의 최소 너비 4보다 작습니다. 관절 하나만 보낼 때는 학습 없이 `Quaternion` 필드를 사용하세요.
+
 `Levels.andc`를 `Assets`에 넣으면 임포터가 `ANDV` 헤더를 읽어 `ANDCVectorModel`을 만듭니다. 이 에셋을 다음 예제의 `levelsModel`에 할당하세요.
 
 ```csharp

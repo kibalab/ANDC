@@ -66,3 +66,32 @@ For a custom packet buffer, define `ANDC_WORD(origin, word)` before including th
 ## Dedicated pose format {#dedicated-pose-format}
 
 `ANDC/Decode Pose` and `ANDC.cginc` are for dedicated AND1/AND2 packets, not Compact. Bind `model.DecoderTexture` to `_ANDCWeights` and blit to a linear `ARGBFloat` target of width `model.JointCount + 2` and height one. Pixels 0 and 1 contain Hips position with a validity flag in w and Hips rotation; pixel 2 + i is local joint i. This yields local transforms, not deformed vertices.
+
+Use the material with a **dedicated** `ANDCCodec`, not `CompactPose`. Prepare these buffers once for an imported `ANDCModel model`:
+
+```csharp
+var codec = new ANDCCodec(model);
+var bytes = new byte[model.PacketSize];
+var input = new Texture2D(bytes.Length / 4, 1, TextureFormat.RGBA32, false, true)
+{
+    filterMode = FilterMode.Point
+};
+var output = new RenderTexture(model.JointCount + 2, 1, 0,
+    RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+output.filterMode = FilterMode.Point;
+material.SetTexture("_ANDCWeights", model.DecoderTexture);
+```
+
+For each local sample, supply one rotation per `model.Joint(i)`, in order. The shader infers the byte count from the full row width. Keep the fixed-width buffer and zero unused correction slots.
+
+```csharp
+if (codec.TryEncode(hipsPosition, hipsRotation, rotations, bytes, out int used))
+{
+    System.Array.Clear(bytes, used, bytes.Length - used);
+    input.LoadRawTextureData(bytes);
+    input.Apply(false, false);
+    Graphics.Blit(input, output, material);
+}
+```
+
+For received bytes, verify integrity and length before padding. Reject a missing validity flag, non-finite components or zero rotations before replacing a good pose. On teardown, release and destroy `output` and destroy `input`. The model owns the weights. [HLSL functions](hlsl.md#pose)

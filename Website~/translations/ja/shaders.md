@@ -66,3 +66,32 @@ bool ReadLevel(uint byteCount, uint index, out float level)
 ## 専用ポーズ形式 {#dedicated-pose-format}
 
 `ANDC/Decode Pose` と `ANDC.cginc` は専用の AND1/AND2 パケット用で、Compact 用ではありません。`model.DecoderTexture` を `_ANDCWeights` にバインドし、幅 `model.JointCount + 2`、高さ 1 のリニアな `ARGBFloat` ターゲットに Blit します。ピクセル 0 は Hips の位置と w の有効フラグ、ピクセル 1 は Hips の回転、ピクセル 2 + i は関節 i のローカル回転です。得られるのはローカル変換であり、変形済みの頂点ではありません。
+
+`CompactPose` ではなく**専用**の `ANDCCodec` と組み合わせます。インポートした `ANDCModel model` に対し次のバッファーを一度だけ用意します。
+
+```csharp
+var codec = new ANDCCodec(model);
+var bytes = new byte[model.PacketSize];
+var input = new Texture2D(bytes.Length / 4, 1, TextureFormat.RGBA32, false, true)
+{
+    filterMode = FilterMode.Point
+};
+var output = new RenderTexture(model.JointCount + 2, 1, 0,
+    RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+output.filterMode = FilterMode.Point;
+material.SetTexture("_ANDCWeights", model.DecoderTexture);
+```
+
+各更新で `model.Joint(i)` の順に関節ごとのローカル回転を渡します。シェーダーは行幅からバイト数を求めるので幅を固定し、余った補正スロットをゼロで埋めます。
+
+```csharp
+if (codec.TryEncode(hipsPosition, hipsRotation, rotations, bytes, out int used))
+{
+    System.Array.Clear(bytes, used, bytes.Length - used);
+    input.LoadRawTextureData(bytes);
+    input.Apply(false, false);
+    Graphics.Blit(input, output, material);
+}
+```
+
+受信時はパディング前に完全性と長さを確認します。有効フラグがない、非有限の成分がある、回転がゼロの場合は正常なポーズを上書きしません。終了時に `output` を Release してから破棄し、`input` も破棄します。重みはモデルが所有します。[HLSL 関数](hlsl.md#pose)

@@ -47,18 +47,49 @@ public sealed class ChannelWriter
 
 ## 復元に成功したときだけ反映する {#receive-atomically}
 
-`decoder = new ANDCStream(schema)` と `received = new ANDCFrame(schema)` には、ローカルで**同一のスキーマインスタンス**を渡します。別プロセスでは同じ定義から独自のインスタンスを作ります。下の `Apply` は `int` と `ReadOnlySpan<float>` を受け取るアプリケーション側のコールバックです。
+ストリームとフレームにはローカルで**同じスキーマインスタンス**を渡します。別のプロセスでは同じ定義から作成します。次の例はパケットが順序どおりに届くことを前提に、最後に受け取ったレベルをコピーして保持します。
 
 ```csharp
-if (!decoder.TryDecode(buffer, offset, length, received))
-    return;
+using System;
+using K13A.ANDC;
 
-if (received.TryGet(0, out int id) &&
-    received.TryGetArray<float>(1, out var levels))
+public sealed class ChannelReader
 {
-    Apply(id, levels);
+    readonly ANDCStream decoder;
+    readonly ANDCFrame received;
+    readonly float[] levels;
+    int count;
+
+    public int Sequence { get; private set; }
+    public bool HasLevels { get; private set; }
+    public ReadOnlySpan<float> Levels => levels.AsSpan(0, count);
+
+    public ChannelReader(ANDCSchema schema)
+    {
+        decoder = new ANDCStream(schema);
+        received = new ANDCFrame(schema);
+        levels = new float[schema.FieldCapacity(1) / sizeof(float)];
+    }
+
+    public bool Read(byte[] buffer, int offset, int length)
+    {
+        if (!decoder.TryDecode(buffer, offset, length, received) ||
+            !received.TryGet(0, out int id))
+            return false;
+
+        Sequence = id;
+        HasLevels = received.TryGetArray<float>(1, out var current);
+        if (HasLevels)
+        {
+            current.CopyTo(levels);
+            count = current.Length;
+        }
+        return true;
+    }
 }
 ```
+
+シーケンス 1、2、3 で `[0.5f]`、`null`、`Array.Empty<float>()` を順に送ってください。2 では `Sequence` が進み、レベルは 1 個のままです（`HasLevels == false`）。3 では空の配列でレベルを消去します（`HasLevels == true`）。読み取りに失敗しても公開状態は変わりません。
 
 デコーダーは作業領域でパケットを検査し、成功した場合だけ `received` と内部の保存領域を入れ替えます。失敗時には最後に受理したフレームが残ります。成功時はフィールドの有無を含めて**全体を置き換えます**。省略されたフィールドの直前の値を保持したい場合は、アプリケーションで管理してください。
 

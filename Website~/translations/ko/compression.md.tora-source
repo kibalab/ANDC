@@ -1,4 +1,4 @@
-Tora translation review v1 895deaa7c5b168180bbcb7a50740057e4f453e9795efdb98040a1b403961a9d9
+Tora translation review v1 b8beab1619f34d517d437852ae171bdf0467ae458247abf9d48731489defc0f0
 # Block selection and quantization
 
 In a standard packet, a fixed scalar has a known bit offset for each precision cap. Each **variable field** gets its own block. A field's policy defines which errors are allowed; its block mode describes how this particular update was stored.

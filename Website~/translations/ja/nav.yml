@@ -1,16 +1,27 @@
 - index
 - title: はじめに
   pages:
+    - why
     - quickstart
+    - architecture
+- title: 実装ガイド
+  pages:
     - schema
     - streaming
-- title: 圧縮と復元
-  pages:
     - compression
-    - training
     - poses
     - shaders
+- title: 学習モデル
+  pages:
+    - training
+    - models
 - title: リファレンス
   pages:
+    - csharp
+    - hlsl
     - packets
+- title: 検証
+  pages:
     - measurement
+    - benchmarks
+    - troubleshooting

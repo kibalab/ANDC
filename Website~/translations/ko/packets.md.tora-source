@@ -1,4 +1,4 @@
-Tora translation review v1 752a310ba608c829e73b6d1b1d3dc84479e98d85f7853041bfe9f395d2573448
+Tora translation review v1 a7a381eab7db8dfec30986e2d06e50686fb1df579d329e787d67738af1c9e4b5
 # Binary layouts
 
 All byte offsets start at zero. Multi-byte numbers are little-endian; bit fields are packed least-significant bit first. The endpoints agree on the layout out of band. A file magic such as `AND2` identifies a model, not a standard data packet.

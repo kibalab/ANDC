@@ -16,6 +16,8 @@ python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Levels.andc -
 
 `--bytes` はパケット全体ではなく潜在表現のバイト数を指定します。4〜200 の 4 の倍数を指定してください。`--rank` は 4〜128 の 4 の倍数です。xyzw 順の単位クォータニオンの組や、構成の一致する `.andcposes` ファイルには `--rotations` を使います。この場合、許容誤差の単位は度です。
 
+回転の学習には **1 行につき最低 2 個の回転**が必要です。4 列ずつ組にした 8～1,024 列のデータか、対応する関節が 2 個以上ある `.andcposes` ファイルを使います。回転 1 個では特徴量が 3 個しかなく、潜在ベクトルの最小幅 4 に届きません。1 関節なら学習せずに `Quaternion` フィールドを使ってください。
+
 `Levels.andc` を `Assets` にコピーします。ヘッダーが `ANDV` なら `ANDCVectorModel` としてインポートされます。次の例では、このアセットを `levelsModel` に指定します。
 
 ```csharp

@@ -47,18 +47,49 @@ This writer treats `null` as absent and an empty array as present with zero elem
 
 ## Receive atomically {#receive-atomically}
 
-Construct `decoder = new ANDCStream(schema)` and `received = new ANDCFrame(schema)` using the **same local schema instance**. The other process builds its own equivalent schema. `Apply` below is an application callback taking an `int` and a `ReadOnlySpan<float>`.
+Pass the **same local schema instance** to the stream and frame. Each process creates its own equivalent schema. This reader expects ordered delivery and keeps a private copy of the last supplied levels.
 
 ```csharp
-if (!decoder.TryDecode(buffer, offset, length, received))
-    return;
+using System;
+using K13A.ANDC;
 
-if (received.TryGet(0, out int id) &&
-    received.TryGetArray<float>(1, out var levels))
+public sealed class ChannelReader
 {
-    Apply(id, levels);
+    readonly ANDCStream decoder;
+    readonly ANDCFrame received;
+    readonly float[] levels;
+    int count;
+
+    public int Sequence { get; private set; }
+    public bool HasLevels { get; private set; }
+    public ReadOnlySpan<float> Levels => levels.AsSpan(0, count);
+
+    public ChannelReader(ANDCSchema schema)
+    {
+        decoder = new ANDCStream(schema);
+        received = new ANDCFrame(schema);
+        levels = new float[schema.FieldCapacity(1) / sizeof(float)];
+    }
+
+    public bool Read(byte[] buffer, int offset, int length)
+    {
+        if (!decoder.TryDecode(buffer, offset, length, received) ||
+            !received.TryGet(0, out int id))
+            return false;
+
+        Sequence = id;
+        HasLevels = received.TryGetArray<float>(1, out var current);
+        if (HasLevels)
+        {
+            current.CopyTo(levels);
+            count = current.Length;
+        }
+        return true;
+    }
 }
 ```
+
+Send `[0.5f]`, `null` and `Array.Empty<float>()` with sequence numbers 1, 2 and 3. Update 2 advances `Sequence` but keeps one level (`HasLevels == false`). Update 3 explicitly clears it (`HasLevels == true`). A failed read changes none of the public state.
 
 Decoding checks the packet in scratch storage before swapping it into `received`. A failed decode leaves the last accepted frame intact. A successful decode **replaces** it, including the presence flags. To keep a missing field's previous value, maintain that state in the application.
 

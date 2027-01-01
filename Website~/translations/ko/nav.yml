@@ -1,16 +1,27 @@
 - index
 - title: 시작하기
   pages:
+    - why
     - quickstart
+    - architecture
+- title: 구현 가이드
+  pages:
     - schema
     - streaming
-- title: 압축과 복원
-  pages:
     - compression
-    - training
     - poses
     - shaders
+- title: 학습 모델
+  pages:
+    - training
+    - models
 - title: 레퍼런스
   pages:
+    - csharp
+    - hlsl
     - packets
+- title: 검증
+  pages:
     - measurement
+    - benchmarks
+    - troubleshooting
