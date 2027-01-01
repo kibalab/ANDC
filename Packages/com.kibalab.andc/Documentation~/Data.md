@@ -254,7 +254,7 @@ not glyphs. Opening verifies header and layout, **not** integrity. Verify
 before upload. Do not repeat a full CRC per vertex. The sample shader uses
 `_Field = -1` for checking the CRC. CRC detects corruption, not forgery.
 
-## Standard ANDC packet format (preview)
+## Standard ANDC packet format
 
 All multi-byte values are little endian; bit streams are LSB first. Independent
 of AND1 and AND2. No version negotiation.
@@ -303,7 +303,7 @@ joint index and one byte-aligned rotation at the profile precision (raw xyzw
 for 32-bit precision). The profile fixes the width; the block end gives the
 number of corrections. Neural data requires the exact model fingerprint.
 
-## Compact wire format (preview)
+## Compact wire format
 
 The schema selects the format out of band. Compact uses the same byte and
 bit order but no magic, length, mask or field directory. Do not sniff it.
