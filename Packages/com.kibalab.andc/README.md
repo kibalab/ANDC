@@ -1,6 +1,6 @@
 # ANDC for Unity
 
-Adaptive Neural Data Compression encodes typed values or a humanoid pose into a self-contained packet. Use the C# decoder to restore a frame or a shader to look up a field. The encoder does not need a previous frame or a network connection.
+Adaptive Neural Data Compression (ANDC) is a compression model for real-time data streaming. Each update carries typed values or a humanoid pose in an independently decodable packet. Use C# to restore a frame or HLSL to read individual fields. Standard packets need no trained weights.
 
 ## Get started
 
@@ -23,6 +23,6 @@ Use `K13A.ANDC`. Create an `ANDCSchema` in code or build a Data Profile and call
 
 - [Data guide and packet format](Documentation~/Data.md): policies, budgets, C# and HLSL, vector models and Compact layouts.
 - [Humanoid guide](Documentation~/Humanoid.md): export training poses, train a model and run the **Local Loopback** sample on two matching rigs.
-- [Developer manual](https://kibalab.github.io/ANDC/) · [한국어 문서](https://kibalab.github.io/ANDC/ko/) · [Report an issue](https://github.com/kibalab/ANDC/issues)
+- [English manual](https://kibalab.github.io/ANDC/) · [한국어 문서](https://kibalab.github.io/ANDC/ko/) · [日本語ドキュメント](https://kibalab.github.io/ANDC/ja/) · [Report an issue](https://github.com/kibalab/ANDC/issues)
 
 Training is optional. The package includes trainers in `Tools~` but no pretrained weights or motion captures. Distribute matching models and schemas separately from packets.

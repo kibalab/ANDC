@@ -34,13 +34,14 @@ jobs:
           chmod +x tora
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      - name: Validate both languages and build the website
+      - name: Validate all three languages and build the website
         run: |
           tora check Website~
           tora translations Website~ --check
           tora build Website~ --target web --out build
           test -s Website~/build/index.html
           test -s Website~/build/ko/index.html
+          test -s Website~/build/ja/index.html
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

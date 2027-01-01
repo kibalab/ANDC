@@ -2,6 +2,12 @@
 
 Use the [two-field schema](quickstart.md) for the following examples. Initialize the schema, streams, frames and packet buffers **once**. A stream owns mutable scratch space; give concurrent workers their own streams and frames.
 
+## Plan a real-time stream {#stream-budget}
+
+At 60 updates per second, a 93 B packet every update costs 5,580 B/s (44.64 kbit/s) before transport overhead. This is an example, not a fixed rate. For a live stream, divide the sum of actual packet lengths by the elapsed time and count [rejected updates](measurement.md) separately. Set a per-packet limit if peak size matters.
+
+ANDC does not queue updates. If the application skips a late packet, the next one still decodes on its own. That restores the next sample, not an event that existed only in the skipped packet.
+
 ## Write at an offset {#write-at-an-offset}
 
 ```csharp

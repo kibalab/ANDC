@@ -1,7 +1,9 @@
 Tora translation review v1 3ab839c3ee9d86cb6536e5cdf723653779513d72d80b1d0b5391cf829d3f5f5f
 # Adaptive Neural Data Compression
 
-ANDC 0.2.0 is a Unity library that turns a set of typed values into one independently decodable byte packet. A receiver can read the next packet even if it missed the previous one. The application supplies the transport, ordering and timing.
+ANDC is a compression model designed for **real-time data streaming**. It encodes each update of a motion capture rig, a bank of control channels or a set of sensor readings as an independent packet. If a packet is lost, the receiver can decode the next one without waiting for a keyframe.
+
+The Unity library (0.2.0) supports exact values, bounded error and adjustable precision. Start without trained weights. For correlated channels, you can add a learned predictor and measure whether it reduces the packet size. Your application handles transport, ordering and playback timing.
 
 Start with the [first packet](quickstart.md). It takes 64 floating-point channels and a sequence number through the C# encoder and decoder. No training data or weights are needed.
 

@@ -4,6 +4,7 @@ title: ANDC
 docsLabel:
   en: Developer manual
   ko: 개발자 문서
+  ja: 開発者ドキュメント
 url: https://kibalab.github.io/ANDC/
 accent: "#176a61"
 locale: en
@@ -14,3 +15,6 @@ locales:
   ko:
     label: 한국어
     prefix: ko
+  ja:
+    label: 日本語
+    prefix: ja

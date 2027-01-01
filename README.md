@@ -1,8 +1,10 @@
 # ANDC
 
-**Adaptive Neural Data Compression** is a C# library for Unity that compresses typed data into independent packets. Keep identifiers exact, set error limits for measurements and rotations, or trade precision for a smaller packet. Decode in C# or read individual fields in HLSL.
+**Adaptive Neural Data Compression (ANDC)** is a compression model for real-time data streaming. Each update is an independent packet, so a receiver can resume decoding after a dropped packet without waiting for a keyframe.
 
-[Developer manual](https://kibalab.github.io/ANDC/) · [한국어 문서](https://kibalab.github.io/ANDC/ko/) · [Releases](https://github.com/kibalab/ANDC/releases) · [Issues](https://github.com/kibalab/ANDC/issues)
+The Unity library supports lossless identifiers, bounded errors for measurements and rotations, and optional learned predictors for correlated data. Decode a full frame in C# or read individual fields in HLSL.
+
+[English manual](https://kibalab.github.io/ANDC/) · [한국어 문서](https://kibalab.github.io/ANDC/ko/) · [日本語ドキュメント](https://kibalab.github.io/ANDC/ja/) · [Releases](https://github.com/kibalab/ANDC/releases) · [Issues](https://github.com/kibalab/ANDC/issues)
 
 ## Install
 
@@ -65,6 +67,6 @@ For continuous use, allocate once and send only the first `size` bytes after a s
 
 - [Unity package](Packages/com.kibalab.andc): runtime, editor tools, shaders, samples and optional Python trainers.
 - [Validation project](Validation~): open with Unity 2022.3.22f1. It references the package from this checkout. Motion captures and trained weights are not included.
-- [Tora manual](Website~/README.md): build and preview the English and Korean documentation.
+- [Tora manual](Website~/README.md): build and preview the English, Korean and Japanese documentation.
 
 For a bug report, include the Unity and package versions, decoder target, field definitions, byte budget and a minimal failing input. For compression changes, compare packet sizes, reconstruction errors and rejected frames on the same input. Include a round-trip test with your pull request.
