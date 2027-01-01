@@ -14,7 +14,7 @@ namespace K13A.ANDC
         private DenseLayer _encodeLayer;
         private DenseLayer _decodeLayer;
         private bool? _linear;
-        private float[] _importance;
+        [System.NonSerialized] private float[] _importance;
 
         public string Fingerprint => fingerprint;
         public int Features => features;
