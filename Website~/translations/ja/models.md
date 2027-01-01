@@ -4,12 +4,12 @@
 
 ## 予測の流れ {#prediction}
 
-```text
-x -> encoder([1, x]) -> quantize -> latent bytes
-                                       |
-                                     unpack -> z
-                                       |
-              prediction <- decoder([1, z, z*z])
+```mermaid
+flowchart TD
+    Encode["エンコーダー [1, x]"] --> Quantize["量子化"]
+    Quantize -->|潜在ベクトルのバイト列| Unpack["潜在ベクトル z を復元"]
+    Unpack --> Decode["デコーダー [1, z, z*z]"]
+    Decode --> Prediction["予測値"]
 ```
 
 1. 数値は学習時の順序で入力します。回転は関節ごとの基準に対する相対回転 `(v,w)` のうち `w >= 0` の表現を選び、`4v / (1+w)` に変換します。1 関節につき特徴量は 3 個です。基準から 180° 付近では不連続になることがあります。
@@ -20,11 +20,37 @@ x -> encoder([1, x]) -> quantize -> latent bytes
 
 リトルエンディアンでマジックは ASCII 4 バイトです。J は Hips を除く対応関節数、N は特徴数、K は潜在次元です。回転は xyzw 順の Float32 4 個です。
 
-```text
-ANDP  J:u32  boneId:u8[J]  (localRotation:quat[J])*
-ANDV  N:u32  K:u32  rotations:u32  width:u8[K/4]  [reference:quat[N/3]]  matrices
-AND1  J:u32  K:u32  boneId:u8[J]  reference:quat[J]  matrices
-AND2  J:u32  K:u32  boneId:u8[J]  maxCorrections:u8  width:u8[K/4]  reference:quat[J]  matrices
+### ANDP {#andp}
+
+```mermaid
+flowchart TD
+    Magic["ANDP"] --> Count["J : u32"]
+    Count --> Bones["boneId : u8[J]"]
+    Bones --> Frames["localRotation : quat[J]"]
+    Frames -->|次のフレーム| Frames
+```
+
+### ANDV {#andv}
+
+```mermaid
+flowchart TD
+    Magic["ANDV"] --> Shape["N, K, rotations : u32"]
+    Shape --> Bits["width : u8[K/4]"]
+    Bits -->|rotations = 1| Reference["reference : quat[N/3]"]
+    Bits -->|rotations = 0| Matrices["行列"]
+    Reference --> Matrices
+```
+
+### AND1 / AND2 {#and1-and2}
+
+```mermaid
+flowchart TD
+    Magic["AND1 / AND2"] --> Shape["J : u32, K : u32"]
+    Shape --> Bones["boneId : u8[J]"]
+    Bones -->|AND2| Count["maxCorrections:u8 width:u8[K/4]"]
+    Count --> Reference["reference : quat[J]"]
+    Bones -->|AND1| Reference
+    Reference --> Matrices["行列"]
 ```
 
 `ANDP` はモデルではなく学習データです。`ANDV` の基準回転は `rotations = 1` の場合だけあります。ポーズモデルでは `N = 3J` です。行列は行優先の Float32 で各行の先頭がバイアスです。エンコーダー `K × (N+1)`、デコーダー `N × (2K+1)` の順です。行列は[フレーム](packets.md)に含めません。

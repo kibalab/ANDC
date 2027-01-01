@@ -37,8 +37,21 @@ A variable block starts with `mode:u8` and **decoded** `byteLength:u16`. Subtrac
 The first 32 bytes of the [quickstart](quickstart.md) packet are shown with hexadecimal row offsets:
 
 ```text
-00  41 4E 44 43  9E FD 91 A4  8A A6 B9 F3  5D 00 18 01
-10  2A 00 00 00  59 00 02 00  01 00 04 08  0C 10 14 18
+00  41 4E 44 43  9E FD 91 A4
+08  8A A6 B9 F3  5D 00 18 01
+10  2A 00 00 00  59 00 02 00
+18  01 00 04 08  0C 10 14 18
+```
+
+The complete packet in byte order (decimal offsets, inclusive):
+
+```mermaid
+flowchart TD
+    Header["0..15 : Header"] --> Sequence["16..19 : Sequence"]
+    Sequence --> Directory["20..21 : Directory"]
+    Directory --> Prefix["22..24 : Block prefix"]
+    Prefix --> Levels["25..88 : 64 levels"]
+    Levels --> CRC["89..92 : CRC32"]
 ```
 
 - `5D 00` gives 93 bytes. `18` means cap 24 with no flags. `01` means two fields.

@@ -25,13 +25,19 @@ Unity 라이브러리(0.2.1)는 무손실 압축, 오차 제한, 정밀도 조�
 
 ## 무엇을 전송하나요? {#what-goes-on-the-wire}
 
-```text
-Shared once      Ordered schema + optional model
-                           |                 |
-Each update    Values -> Encoder -> bytes -> Decoder -> Values
+```mermaid
+flowchart TD
+    Config["공유 설정"] --> Encode["인코딩"]
+    Input["입력값"] --> Encode
+    Encode --> Packet["패킷 바이트"]
+    Packet --> Decode["디코딩"]
+    Config --> Decode
+    Decode --> Output["복원된 값"]
 ```
 
-표준·Compact 패킷은 스키마 지문으로, 전용 AND1/AND2 패킷은 모델 식별자로 양쪽의 설정을 대조합니다. 스키마와 가중치는 매번 보내지 않습니다. C#은 프레임으로 복원하고 셰이더는 패킷 텍스처에서 필드별로 읽을 수 있습니다.
+양쪽에 동일한 필드 순서의 스키마와 필요한 모델을 한 번만 준비합니다. 매번 전송하는 것은 패킷 바이트뿐입니다.
+
+표준·Compact 패킷은 스키마 지문으로, 전용 AND1/AND2 패킷은 모델 식별자로 양쪽의 설정을 대조합니다. C#은 프레임으로 복원하고 셰이더는 패킷 텍스처에서 필드별로 읽을 수 있습니다.
 
 표준 패킷에는 모델이 필수가 아닙니다. 모델이 있어도 인코더는 입력에 따라 예측 없이 블록을 저장할 수 있습니다. 허용할 오차는 필드에 지정한 **압축 정책**이 결정합니다.
 

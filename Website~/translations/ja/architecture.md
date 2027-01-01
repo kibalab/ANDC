@@ -4,14 +4,18 @@
 
 ## 標準パケット {#standard}
 
-```text
-ANDCSchema + optional weights            ANDCSchema + optional weights
-              |                                       |
-ANDCFrame -> ANDCStream.TryEncode -> packet -> ANDCStream.TryDecode
-                 |                                     |
-             size limit                         scratch -> ANDCFrame
-                                                       or reject
+```mermaid
+flowchart TD
+    Source["ANDCFrame"] --> Encode{"TryEncode"}
+    Limit["予算"] --> Encode
+    Encode -->|false| Skip["送信しない"]
+    Encode -->|true| Packet["パケット"]
+    Packet --> Decode{"TryDecode"}
+    Decode -->|true| Replace["置換"]
+    Decode -->|false| Keep["前の値を保持"]
 ```
+
+送受信のストリームには同じ `ANDCSchema` の定義と参照先の重みを使います。`ANDCStream.TryEncode` はバイト予算内に収める必要があります。`ANDCStream.TryDecode` が成功したときだけ受信側の `ANDCFrame` を置き換えます。
 
 1. **収集。** フレームは値と各フィールドの有無を保持します。設定後に入力配列を書き換えてもフレームの値は変わりません。
 2. **選択。** 固定フィールドはレイアウトを共有します。可変フィールドごとに、繰り返し値などの可逆表現を探します。予測が使える場合は補正分を含むサイズを可逆表現とビットパックの両方と比較します。モデルがあっても予測を使うとは限りません。[選択順序](compression.md#how-a-standard-block-is-chosen)

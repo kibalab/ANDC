@@ -25,13 +25,19 @@ In the first example, 260 B becomes 93 B for a ramp, but **285 B** with one out-
 
 ## What goes on the wire? {#what-goes-on-the-wire}
 
-```text
-Shared once      Ordered schema + optional model
-                           |                 |
-Each update    Values -> Encoder -> bytes -> Decoder -> Values
+```mermaid
+flowchart TD
+    Config["Config"] --> Encode["Encode"]
+    Input["Input"] --> Encode
+    Encode --> Packet["Packet bytes"]
+    Packet --> Decode["Decode"]
+    Config --> Decode
+    Decode --> Output["Restored values"]
 ```
 
-Standard and Compact packets identify a shared schema by fingerprint. Dedicated AND1/AND2 packets identify a model instead. Send neither the schema nor the weights per update. C# decodes to a frame; shaders can read individual fields from a packet texture.
+Share the ordered schema and optional model once. Only the packet bytes travel with each update.
+
+Standard and Compact packets identify a shared schema by fingerprint. Dedicated AND1/AND2 packets identify a model instead. C# decodes to a frame; shaders can read individual fields from a packet texture.
 
 A model is optional for standard packets. The encoder can pack a block without running a predictor, even when one is assigned. It is the field's **policy** that decides which errors are acceptable.
 

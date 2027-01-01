@@ -4,14 +4,18 @@
 
 ## 표준 패킷 {#standard}
 
-```text
-ANDCSchema + optional weights            ANDCSchema + optional weights
-              |                                       |
-ANDCFrame -> ANDCStream.TryEncode -> packet -> ANDCStream.TryDecode
-                 |                                     |
-             size limit                         scratch -> ANDCFrame
-                                                       or reject
+```mermaid
+flowchart TD
+    Source["ANDCFrame"] --> Encode{"TryEncode"}
+    Limit["예산"] --> Encode
+    Encode -->|false| Skip["전송 안 함"]
+    Encode -->|true| Packet["패킷"]
+    Packet --> Decode{"TryDecode"}
+    Decode -->|true| Replace["교체"]
+    Decode -->|false| Keep["이전 값 유지"]
 ```
+
+송수신 스트림은 같은 `ANDCSchema` 정의와 여기에 지정한 가중치를 사용합니다. `ANDCStream.TryEncode`는 바이트 예산을 넘지 않아야 합니다. `ANDCStream.TryDecode`가 성공해야 수신 `ANDCFrame`을 교체합니다.
 
 1. **수집.** 프레임은 필드별로 원본 값과 존재 여부를 저장합니다. 설정한 뒤에 입력 배열을 바꿔도 프레임 값은 바뀌지 않습니다.
 2. **선택.** 고정 필드는 레이아웃을 공유합니다. 가변 필드는 먼저 반복 값처럼 무손실로 표현할 방법을 찾습니다. 예측을 시도할 수 있으면 보정 바이트까지 포함해 무손실·비트 패킹과 크기를 비교합니다. 모델이 있어도 패킹이나 무손실을 고를 수 있습니다. [선택 순서](compression.md#how-a-standard-block-is-chosen)
