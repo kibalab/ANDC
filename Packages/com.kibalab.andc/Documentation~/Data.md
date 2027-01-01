@@ -20,7 +20,7 @@ the minimum permitted cap. This does not change the packet or schema ID.
 
 | Target | Available readers | Compression choices |
 | --- | --- | --- |
-| Portable | Unity C#, HLSL, optional Udon bridge | Raw, constant, bit packing, integer range, up to 16 palette entries |
+| Portable | Unity C#, HLSL | Raw, constant, bit packing, integer range, up to 16 palette entries |
 | Gpu | Unity C#, HLSL | Portable plus sparse and optional neural blocks |
 | Cpu | Unity C# | All of the above plus runs, integer deltas and LZ4 blocks |
 
@@ -122,7 +122,7 @@ in the profile, not the training command, controls the encoder.
 Use **Compact Layout** on Cpu or Gpu when every frame has the same fields
 and the transport already gives the exact byte count. Both endpoints must opt
 in. The standard layout remains the default for optional values, arbitrary
-arrays, strings, raw bytes, strict neural error bounds and the Udon CPU reader.
+arrays, strings and raw bytes. Use Bounded Compact for full model arrays with an error limit.
 Packets do not reference a previous frame. Preserve the returned length; a
 padded buffer is not a packet.
 
@@ -172,12 +172,12 @@ lower quantization-error alternative per group. It reconstructs both candidate
 poses after corrections and only switches if the sum and peak of joint
 angular errors and the slot count do not increase. This costs extra
 sender CPU time and does not bound hand or foot position. See the
-[full-pose comparison](../../../Validation~/ANDC.md#full-pose-comparison).
+[full-pose comparison](https://github.com/kibalab/ANDC/blob/v0.2.0/Validation~/ANDC.md#full-pose-comparison).
 
 ## Linear rotation models
 
 For a real-time Humanoid stream, start by comparing 128-byte models on
-your own clips. Use the [capture procedure](../README.md) and save to a
+your own clips. Use the [capture procedure](Humanoid.md#train-a-model) and save to a
 new file. The packet budget includes the optional correction.
 
 ```powershell
@@ -191,7 +191,7 @@ python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Linear128.andc 
    changes with the weights. A previously exported layout for an unchanged
    model remains readable; re-export to enable the linear shader shortcut.
 3. Check angular error and hand/foot positions on other clips. Compare the
-   [measured costs](../../../Validation~/ANDC.md#linear-motion) with your
+   [measured costs](https://github.com/kibalab/ANDC/blob/v0.2.0/Validation~/ANDC.md#linear-motion) with your
    actual budget. Compact/1 limits correction count, not angular error.
    Choose [Bounded Compact](#bounded-compact) to check each joint instead.
 
@@ -211,9 +211,8 @@ not joint angle or world position. It reconstructs once to choose corrections,
 or not at all when no corrections are allowed. The packet layout is unchanged.
 
 The C# runtime caches packed weights once per model and direction, not per
-frame. This trades extra managed memory for lower CPU cost. In VRChat, the
-optional Udon bridge checks the Compact envelope. **The shader reads the
-model**, not the Udon VM. This does not run a C# model inside Udon.
+frame. This trades extra managed memory for lower CPU cost. The shader
+reads decoder weights from the exported layout texture.
 
 ### Calibrated linear rotations
 
@@ -221,7 +220,7 @@ Add `--calibrate` to either linear trainer to optimize gains and directions
 within each quantization block. This uses 180 CPU steps by default;
 `--steps` overrides that count. In the pose trainer, `--extra-poses` can
 add more motion captures. Do not reuse these captures as evaluation data.
-See [the calibration example](../README.md#lower-pose-error-with-calibration).
+See [the calibration example](Humanoid.md#lower-pose-error-with-calibration).
 Calibration changes the model fingerprint, not the decoder implementation.
 
 ## Shader access
@@ -246,7 +245,7 @@ return value;
 
 Use the actual unpadded byte count. For the sample **ANDC/Read Field**
 shader set `_PacketBytes` to that length for Compact, or zero for standard
-packets. The TSMP shader adapter reads the length from the field.
+packets. Standard packets store the length at byte offset 12.
 `ANDCTryReadBits` returns uint4 lanes;
 prefer it for exact int32, raw bits or UTF-8 bytes. Strings expose bytes,
 not glyphs. Opening verifies header and layout, **not** integrity. Verify
@@ -355,8 +354,7 @@ still try another profile or the existing whole-array fallbacks.
 
 Update CPU receivers and rebuild receiving shaders **before** updating
 the sender. Earlier Compact/2 readers reject packets with bit 7 set.
-New readers also accept older packets. Neither the schema fingerprint
-nor the outer TSMP format changes.
+New readers also accept older packets. The schema fingerprint is unchanged.
 
 ```csharp
 var schema = ANDCSchema.BoundedPose(model.VectorModel, .25f);
@@ -374,7 +372,7 @@ zero, the destination is unchanged and the caller must not send stale data.
 On the component, zero **Packet Limit** means use the supplied buffer length.
 Check **Rejected Frames**. A 51-joint preset may require 857 bytes for
 an entire raw frame, not 128. Ordinary timestamps and routing are external.
-In the [budget study](../../../Validation~/Hybrid.md#hard-packet-limits),
+In the [budget study](https://github.com/kibalab/ANDC/blob/v0.2.0/Validation~/Hybrid.md#hard-packet-limits),
 FitBudget with Linear128 accepted 4,740 of 5,920 holdout frames at 128 B
 and .25 degrees. Allocate MaxPacketSize for uninterrupted output, including
 the transport's separate overhead. Do not pad the transmitted array.
@@ -397,7 +395,7 @@ verify CRC and trust only a validated source.
 For numeric arrays choose `ANDCSchema.BoundedCompact(target, fields)`
 with a final full tensor and matching ErrorBounded model. Compact/2
 requires all fixed fields and exactly one final model. No FixedBudget
-fields, optional values or Udon CPU inference. For user-defined structs
+fields or optional values. For user-defined structs
 use one named field per value, not an in-memory struct dump.
 
 ### Error metrics
@@ -422,7 +420,7 @@ require 16 values or bitwise matrix equality across platforms.
 ### Compact/2 wire format
 
 Little endian, low bits first, no inter-frame state. Schema domain
-`ANDC/compact/2`. No changes to TSMP framing.
+`ANDC/compact/2`.
 
 | Offset | Bytes | Content |
 | --- | ---: | --- |

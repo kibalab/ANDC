@@ -1,0 +1,57 @@
+# Humanoid poses
+
+Use an `AND2` [trained model](training.md) to encode Hips local position and rotation plus the local rotations of the mapped non-Hips joints. A character's scene root, scale, morph targets and constraints are not part of this pose. Send additional values in a separate schema when needed.
+
+## Bind two rigs {#bind-two-rigs}
+
+1. Import **Local Loopback** under **Package Manager > ANDC > Samples**. Place two copies of the same Humanoid rig side by side. Keep local axes, hierarchy and proportions identical. Expose the bones if **Optimize Game Objects** hides them.
+2. Add `ANDCHumanoid` to each Animator root and assign the same model. Animate only the source. A receiver Animator that writes the same bones can overwrite the restored pose.
+3. Choose the same layout on both components. Assign them to `ANDCLoopback` and enter Play Mode. For custom playback, capture and apply after animation. `Bind()` returns false if the Avatar is invalid or any required bone is missing.
+
+| Layout | Use when | Match at both ends |
+| --- | --- | --- |
+| Dedicated AND1 / AND2 | Existing applications using `ANDCCodec` | Model, Compact Layout off |
+| Compact/1 | Small fixed layout, occasional larger errors acceptable | Compact Layout on, same correction settings |
+| Compact/2 | Every accepted joint must meet a local angle limit | Also enable Bounded Error and match Max Error (degrees) |
+
+Compact/1 uses up to eight correction slots. Its threshold triggers a correction when a slot is available; it does **not** cap error. Compact/2 reconstructs and checks the candidate. It can correct residuals, replace individual joints, pack the whole array or store raw values. A local angle limit cannot ensure hand or foot contact.
+
+## Use the stream directly {#use-the-stream-directly}
+
+Given an imported `ANDCModel model`, initialize once:
+
+```csharp
+var schema = ANDCSchema.BoundedPose(model.VectorModel, 0.25f);
+var encoder = new ANDCStream(schema) { Search = PoseSearch.Adaptive };
+var pose = new ANDCFrame(schema);
+var buffer = new byte[schema.MaxPacketSize];
+```
+
+Each update, fill `rotations[i]` with the local rotation of `model.Joint(i)`. Supply exactly `model.JointCount` entries. `Send` is your transport callback:
+
+```csharp
+if (pose.TrySet(0, hips.localPosition) &&
+    pose.TrySet(1, hips.localRotation) &&
+    pose.TrySetArray(2, rotations) &&
+    encoder.TryEncode(pose, buffer, out int size))
+{
+    Send(buffer, size);
+}
+```
+
+On receive use [TryDecode](streaming.md), read fields 0 and 1 as `Vector3` and `Quaternion`, and field 2 with `TryGetArray<Quaternion>`. On components use `sender.TryEncode(buffer, out int size)` and `receiver.TryApply(buffer, size)`. The one-argument overloads reject Compact layouts.
+
+## Set a byte limit {#set-a-byte-limit}
+
+Start with `sender.MaxPacketSize` and **Packet Limit (B)** set to zero. A 51-joint bounded pose may require 857 B: 9 B prefix, 28 B raw Hips, 816 B for joints and 4 B CRC. The model's training budget does not cover this case.
+
+For a hard limit set `byteBudget` on the bounded component or supply the budget to `TryEncode`. Count `RejectedFrames` alongside `LastEncodedBytes`. Do not resend the previous contents when encoding fails.
+
+| `PoseSearch` | Strategy for bounded rotations |
+| --- | --- |
+| `Adaptive` | Choose one schedule from the current coefficients, model and available space. |
+| `FitBudget` | Try schedules until one fits. A linear model can also refine the standard candidate. |
+| `Smallest` | Compare lengths across the four unrefined schedules. More work than a single choice. |
+| `Standard`, `Compact`, `Lean`, `Fine` | Force the model widths, reduce the last eight groups, reduce all groups, or increase all groups, respectively. |
+
+Changing the search is sender-only. Changing the model or angle limit requires a new shared layout. Before using joint-level replacements, update readers and recompile [shaders](shaders.md): pre-0.2.0 Compact/2 readers can reject control bit 7.

@@ -1,0 +1,16 @@
+- index
+- title: Getting started
+  pages:
+    - quickstart
+    - schema
+    - streaming
+- title: Encoding and decoding
+  pages:
+    - compression
+    - training
+    - poses
+    - shaders
+- title: Reference
+  pages:
+    - packets
+    - measurement

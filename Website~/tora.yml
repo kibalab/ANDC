@@ -1,0 +1,16 @@
+schema: 1
+id: andc
+title: ANDC
+docsLabel:
+  en: Developer manual
+  ko: 개발자 문서
+url: https://kibalab.github.io/ANDC/
+accent: "#176a61"
+locale: en
+locales:
+  en:
+    label: English
+    prefix: ""
+  ko:
+    label: 한국어
+    prefix: ko
