@@ -145,16 +145,9 @@ timestamps, 256 rows of 51 independent rotations, median/P95 in us:
 | RTX 4090 | 4.74 / 4.86 | 5.12 / 5.24 | 5.86 / 5.89 |
 
 Maximum component difference from the CPU reference 2.98e-7. Measures the
-decoder shader only, excluding transfers, CRC, skinning and VRChat. The
+decoder shader only, excluding transfers, CRC and skinning. The
 0.3 ms normal target passed, not the .2 ms stretch goal. Unity Player
 also exercised animator rebind, numeric inference/escapes and CRC.
-
-For the optional bridge set ANDC_GPU_FIXTURE to the absolute path to
-BoundedLinear128.gpu and run Integration~/Run.ps1 -Worlds after preparation.
-Native Editor and Player: 180 frames each. Worlds 3.10.4-beta.2: UdonSharp
-compile, VM, 15 portable types and 256 bounded envelopes passed; 768
-invalid inputs rejected. No neural math in Udon, no live VRChat client
-measurement. The baked ID/length and CRC do not validate token semantics.
 
 Decision: retain opt-in bounded decoding, not a default format migration.
 Evaluate entropy, learned corrections and loss changes offline before
@@ -256,7 +249,7 @@ ComparePose.Run (10 adaptive controls), VerifyVectors.Run,
 VerifyVectors.Linear, Windows Mono Player, two hardware DX11 adapters
 and the integration checks above. Reproducible measurements require
 local clips and generated models. No automatic release, remote upload,
-Quest, IL2CPP or live VRChat testing.
+mobile, IL2CPP or live network testing.
 
 ## Linear calibration
 
@@ -335,7 +328,7 @@ In a separate 30-second 60 Hz development-clip loopback, the original and
 calibrated presets both decoded 1,802 of 1,802 frames with zero bound
 violations. Mean errors including Hips were .077 and .063 degrees.
 The runs sampled wall-clock playback separately and do not measure network
-loss, application latency or performance in a VRChat client.
+loss or application latency.
 
 ## Hard packet limits
 
@@ -425,4 +418,4 @@ per rig through the following render frame and check all parts at the end.
 At frame 5700, 80 rigs need 15,448 B; 81 need 15,641 B, so one update
 was deferred. At 80 rigs, the uncapped local loop averaged 43.05 fps
 and three intervals exceeded 33.33 ms. This is a packet capacity and
-local playback test, not a sustained 60 fps or VRChat network guarantee.
+local playback test, not a sustained 60 fps or network guarantee.

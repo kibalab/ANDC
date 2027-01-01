@@ -163,7 +163,7 @@ The allocation and first-use costs are outside the warm measurements.
 D3D11 hardware timestamp queries on **two physical adapters**, not estimated
 from a 4090. This is the pixel shader for `ANDCTryOpen`, `ANDCTryField` and
 `ANDCTryRead` once per joint, using a GPU-resident RGBA32 packet texture,
-not a Unity frame, VRChat client, full skinning, CRC or data upload.
+not a Unity frame, full skinning, CRC or data upload.
 The fixture draws 51 joints per pose. Each batch size used 8 warmups
 and 41 timed batches of repeated draws. Median microseconds per draw:
 
@@ -216,27 +216,6 @@ may require fallback; use an explicit budget and handle a rejected send.
   shader-readable target. The Windows Player exercised the 14 original
   models and seven new linear ones, 120 frames each. The 30,000-update
   mixed-data test still measured zero managed allocations on its thread.
-- TSMP Core and Luma4 v1.1.0, no SDK: Editor and standalone Player each
-  delivered 180 sequential test packets through TSMPController, the encoded
-  texture and readback. The CPU frame index and Unicode cue and 32 GPU
-  samples per packet were checked. The final packet was 80 B inside 105 B
-  of TSMP payload. The test explicitly binds separate endpoints and waits
-  for readback before sending again. It does not measure simultaneous video
-  frames or exercise OBS, Spout or packet routing.
-- TSMP's own value writer fed all 15 types into one 243 B lossless packet.
-  Portable differential checks: 1,472 bidirectional cases at precision caps
-  2 through 24 plus 1,472 mutations with recomputed CRC. Both decoders
-  rejected the same 108 structurally invalid mutations. A valid modified
-  value with a recomputed CRC can pass; this is not authentication.
-- VRChat Worlds SDK 3.10.4-beta.2 with its bundled UdonSharp: client-mode
-  full compile of 22 scripts, proxy serialization and client bytecode run in
-  the editor VM, including the inherited inspector lookup and the negative
-  cue example. Mixed 149 B packet, 128 calls per direction: about 0.72 ms publish
-  and 0.56 ms receive, including VM event dispatch but excluding filling the
-  source arrays, TSMP and video transport. A separate 215 B fixture tested
-  all 15 types in both directions, bit-exact. The Compact VM check covers
-  the envelope and CRC, not model inference. These are not VRChat client
-  timings. No live upload or in-game test.
 - Not tested: sustained network load, IL2CPP, mobile/Quest, other GPUs
   and drivers, or cross-platform neural error guarantees.
 
@@ -305,21 +284,3 @@ rotations. From an x64 MSVC developer shell with the Windows SDK:
 cl.exe /EHsc /O2 /std:c++17 /FoValidation~/Results/GpuCost.obj /FeValidation~/Results/GpuCost.exe Validation~/GpuCost.cpp d3d11.lib dxgi.lib d3dcompiler.lib
 & './Validation~/Results/GpuCost.exe' 'Packages/com.kibalab.andc/Shaders/ANDCData.cginc' 'Validation~/Results/Adaptive128.gpu' 'Validation~/Results/Linear128.gpu'
 ```
-
-### TSMP integration
-
-The integration lab does not require motion fixtures. Supply
-local repositories containing the `v1.1.0` tags and optionally a Unity
-project containing embedded Worlds SDK packages. Omit both Worlds options
-for an SDK-free test.
-
-```powershell
-& './Integration~/Prepare.ps1' -Core 'path/to/TSMP-Core' -Luma4 'path/to/TSMPCodec-Luma4' -WorldsProject 'path/to/world-project'
-& './Integration~/Run.ps1' -Worlds
-```
-
-The integration lab exports the tagged dependencies and references the
-actual local ANDC packages. UdonSharp may rewrite the generated program
-asset on compile. Do not commit project-specific serialized program
-references. Test logs and executables are under
-`Integration~/Lab/{Native,Worlds}/Results` and `Validation~/Results`.
