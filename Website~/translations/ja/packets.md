@@ -57,4 +57,4 @@
 
 Compact/2 では特殊な制御値を先に検査します。16 はパッキングした配列、20 は生の配列、24 は固定長フィールドと配列の両方を生データで格納する指定です。回転予測では、ビット 7 が関節マスクと置き換え用の絶対回転の有無、ビット 6〜5 がビット配分を示し、ビット 4 は 0 です。ビット 3 と 2 はそれぞれマスク方式と短い補正値の使用を示します。ビット 1〜0 は指数の格納で節約したバイト数です。絶対回転による置き換えと短い補正値は併用できません。数値配列の予測では制御値 0 を使います。
 
-バージョンはスキーマで区別します。最初のバイトだけでレイアウトを推測しないでください。残差のパッキング、指数の復元、フィンガープリントの生成については、[ビット単位の仕様](https://github.com/kibalab/ANDC/blob/main/Packages/com.kibalab.andc/Documentation~/Data.md)と[スキーマの実装](https://github.com/kibalab/ANDC/blob/v0.2.0/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs)を参照してください。
+バージョンはスキーマで区別します。最初のバイトだけでレイアウトを推測しないでください。残差のパッキング、指数の復元、フィンガープリントの生成については、[ビット単位の仕様](https://github.com/kibalab/ANDC/blob/main/Packages/com.kibalab.andc/Documentation~/Data.md)と[スキーマの実装](https://github.com/kibalab/ANDC/blob/v0.2.1/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs)を参照してください。

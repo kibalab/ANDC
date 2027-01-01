@@ -5,10 +5,10 @@
 In Unity 2022.3, open **Window > Package Manager**, select **+ > Add package from git URL** and enter:
 
 ```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.2.0
+https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.2.1
 ```
 
-Alternatively, extract the [package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.2.0/com.kibalab.andc-0.2.0.zip) into a persistent folder outside `Assets`. Use **Add package from disk** and select its `package.json`. Use one installation method per project.
+Alternatively, extract the [package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.2.1/com.kibalab.andc-0.2.1.zip) into a persistent folder outside `Assets`. Use **Add package from disk** and select its `package.json`. Use one installation method per project.
 
 The runtime requires Unity's animation module and a little-endian host. If your script is in a custom assembly, reference `K13A.ANDC` in its assembly definition. The namespace has the same name. Python is only needed for training.
 

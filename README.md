@@ -13,10 +13,10 @@ It supports lossless identifiers, bounded errors for measurements and rotations,
 In Unity 2022.3, open **Window > Package Manager > + > Add package from git URL**:
 
 ```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.2.0
+https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.2.1
 ```
 
-For a local install, extract the [package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.2.0/com.kibalab.andc-0.2.0.zip) outside `Assets` and select its `package.json` with **Add package from disk**. If you use assembly definitions, reference `K13A.ANDC`.
+For a local install, extract the [package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.2.1/com.kibalab.andc-0.2.1.zip) outside `Assets` and select its `package.json` with **Add package from disk**. If you use assembly definitions, reference `K13A.ANDC`.
 
 Start with **Samples > Data Loopback**. It works without training or model files. Python is only required if you choose to train a predictor.
 

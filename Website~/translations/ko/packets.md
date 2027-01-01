@@ -57,4 +57,4 @@
 
 Compact/2에서는 특수 제어값을 먼저 검사합니다. 16은 배열 패킹, 20은 배열 원본, 24는 고정 필드와 배열 모두 원본입니다. 회전 예측 모드에서 비트 7은 절대 회전 마스크와 교체값의 존재, 비트 6~5는 비트 배분, 비트 4는 0입니다. 비트 3과 2는 각각 마스크 방식과 짧은 보정값 사용 여부, 비트 1~0은 지수에서 절약한 바이트 수입니다. 절대 회전 교체와 짧은 보정값은 함께 쓸 수 없습니다. 숫자 배열 예측은 제어값 0을 씁니다.
 
-버전은 스키마로 구분합니다. 첫 바이트로 추측하지 마세요. 잔차 패킹, 지수 복원, 지문 생성의 세부 사항은 [비트 단위 규격](https://github.com/kibalab/ANDC/blob/main/Packages/com.kibalab.andc/Documentation~/Data.md)과 [스키마 구현](https://github.com/kibalab/ANDC/blob/v0.2.0/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs)을 참고하세요.
+버전은 스키마로 구분합니다. 첫 바이트로 추측하지 마세요. 잔차 패킹, 지수 복원, 지문 생성의 세부 사항은 [비트 단위 규격](https://github.com/kibalab/ANDC/blob/main/Packages/com.kibalab.andc/Documentation~/Data.md)과 [스키마 구현](https://github.com/kibalab/ANDC/blob/v0.2.1/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs)을 참고하세요.

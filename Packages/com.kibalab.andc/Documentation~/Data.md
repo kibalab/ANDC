@@ -175,7 +175,7 @@ lower quantization-error alternative per group. It reconstructs both candidate
 poses after corrections and only switches if the sum and peak of joint
 angular errors and the slot count do not increase. This costs extra
 sender CPU time and does not bound hand or foot position. See the
-[full-pose comparison](https://github.com/kibalab/ANDC/blob/v0.2.0/Validation~/ANDC.md#full-pose-comparison).
+[full-pose comparison](https://github.com/kibalab/ANDC/blob/v0.2.1/Validation~/ANDC.md#full-pose-comparison).
 
 ## Linear rotation models
 
@@ -194,7 +194,7 @@ python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Linear128.andc 
    changes with the weights. A previously exported layout for an unchanged
    model remains readable; re-export to enable the linear shader shortcut.
 3. Check angular error and hand/foot positions on other clips. Compare the
-   [measured costs](https://github.com/kibalab/ANDC/blob/v0.2.0/Validation~/ANDC.md#linear-motion) with your
+   [measured costs](https://github.com/kibalab/ANDC/blob/v0.2.1/Validation~/ANDC.md#linear-motion) with your
    actual budget. Compact/1 limits correction count, not angular error.
    Choose [Bounded Compact](#bounded-compact) to check each joint instead.
 
@@ -375,7 +375,7 @@ zero, the destination is unchanged and the caller must not send stale data.
 On the component, zero **Packet Limit** means use the supplied buffer length.
 Check **Rejected Frames**. A 51-joint preset may require 857 bytes for
 an entire raw frame, not 128. Ordinary timestamps and routing are external.
-In the [budget study](https://github.com/kibalab/ANDC/blob/v0.2.0/Validation~/Hybrid.md#hard-packet-limits),
+In the [budget study](https://github.com/kibalab/ANDC/blob/v0.2.1/Validation~/Hybrid.md#hard-packet-limits),
 FitBudget with Linear128 accepted 4,740 of 5,920 holdout frames at 128 B
 and .25 degrees. Allocate MaxPacketSize for uninterrupted output, including
 the transport's separate overhead. Do not pad the transmitted array.

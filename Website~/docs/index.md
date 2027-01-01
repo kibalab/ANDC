@@ -2,7 +2,7 @@
 
 ANDC is a compression model designed for **real-time data streaming**. It encodes each update of a motion capture rig, a bank of control channels or a set of sensor readings as an independent packet. If a packet is lost, the receiver can decode the next one without waiting for a keyframe.
 
-The Unity library (0.2.0) supports exact values, bounded error and adjustable precision. Start without trained weights. For correlated channels, you can add a learned predictor and measure whether it reduces the packet size. Your application handles transport, ordering and playback timing.
+The Unity library (0.2.1) supports exact values, bounded error and adjustable precision. Start without trained weights. For correlated channels, you can add a learned predictor and measure whether it reduces the packet size. Your application handles transport, ordering and playback timing.
 
 Start with the [first packet](quickstart.md). It takes 64 floating-point channels and a sequence number through the C# encoder and decoder. No training data or weights are needed.
 
@@ -35,4 +35,4 @@ Standard and Compact packets identify a shared schema by fingerprint. Dedicated 
 
 A model is optional for standard packets. The encoder can pack a block without running a predictor, even when one is assigned. It is the field's **policy** that decides which errors are acceptable.
 
-[Repository](https://github.com/kibalab/ANDC) · [Release 0.2.0](https://github.com/kibalab/ANDC/releases/tag/v0.2.0)
+[Repository](https://github.com/kibalab/ANDC) · [Release 0.2.1](https://github.com/kibalab/ANDC/releases/tag/v0.2.1)
