@@ -254,7 +254,7 @@ not glyphs. Opening verifies header and layout, **not** integrity. Verify
 before upload. Do not repeat a full CRC per vertex. The sample shader uses
 `_Field = -1` for checking the CRC. CRC detects corruption, not forgery.
 
-## Standard ANDC packet format (preview)
+## Standard ANDC packet format
 
 All multi-byte values are little endian; bit streams are LSB first. Independent
 of AND1 and AND2. No version negotiation.
@@ -303,7 +303,7 @@ joint index and one byte-aligned rotation at the profile precision (raw xyzw
 for 32-bit precision). The profile fixes the width; the block end gives the
 number of corrections. Neural data requires the exact model fingerprint.
 
-## Compact wire format (preview)
+## Compact wire format
 
 The schema selects the format out of band. Compact uses the same byte and
 bit order but no magic, length, mask or field directory. Do not sniff it.
@@ -345,6 +345,18 @@ Neither the model file nor older packets change. A v1 receiver cannot
 read v2. Hips position is lossless, Hips rotation uses at least 18 bits
 per stored component, and the final array contains at most 64 rotations.
 A joint bound is not a bound on end-effector position.
+
+When a wide correction cannot meet the angular bound, the encoder can
+store just that joint's absolute local rotation. Other joints still use
+the prediction and any needed corrections. This is automatic and does
+not require retraining. If the result exceeds the budget or the size of
+the packed array, or the absolute quantization fails, the encoder can
+still try another profile or the existing whole-array fallbacks.
+
+Update CPU receivers and rebuild receiving shaders **before** updating
+the sender. Earlier Compact/2 readers reject packets with bit 7 set.
+New readers also accept older packets. Neither the schema fingerprint
+nor the outer TSMP format changes.
 
 ```csharp
 var schema = ANDCSchema.BoundedPose(model.VectorModel, .25f);
@@ -423,7 +435,7 @@ Little endian, low bits first, no inter-frame state. Schema domain
 For the .25 degree pose preset F = 19 (Hips xyz at 9..20 and rotation at
 21..27). Control 16 selects packed values, 20 raw array, 24 raw fixed
 fields plus raw array (booleans remain one bit). In the last case F uses
-raw widths. Otherwise bits 7 and 4 are zero, bits 6..5 are profile,
+raw widths. Otherwise bit 7 selects absolute joints, bit 4 is zero, bits 6..5 are profile,
 bit 3 selects mask, bit 2 narrow correction, bits 1..0 scale savings S.
 Numeric neural arrays use control 0 and standard neural data followed by
 sorted uint16 index + float32 replacement pairs until CRC.
@@ -433,7 +445,18 @@ the original 4-byte-aligned latent size. Compact reduces the last eight
 four-lane widths by one; Lean reduces every width by one; Fine increases
 every width by one. Clamp widths to [2,12]. Alternate latent sizes round
 up to one byte. Apply the same exponent packing as compact/1, removing S
-bytes. Remaining bytes before CRC are corrections.
+bytes. After the latent, read the optional absolute rotations, then the
+remaining correction bytes up to the CRC.
+
+If bit 7 is set, bit 2 must be clear. Read `ceil(joints/8)` mask bytes
+in model order (joint 0 in the least significant bit of byte 0). The
+mask must be nonempty with no bits outside the array. Read one packed
+rotation per set bit in ascending index order, without per-joint padding.
+Use the same precision as control 16: 2 index bits and three components
+(35 bits total at .25 degrees), or raw xyzw for a 32-bit scalar width.
+Zero-pad the last byte. Replace these joints instead of applying a
+residual. Neither sparse nor masked corrections may name them. For
+50 joints with one exception at .25 degrees this prefix adds 7 + 5 B.
 
 Sparse: strictly ascending 6-bit indices each followed by a 10- or
 26-bit token. Mask: ceil(joints/8) bytes, least significant bit first,

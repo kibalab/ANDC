@@ -23,6 +23,15 @@ public static class VerifyVectors
         CheckPoses(shader, rotations, 1);
     }
 
+    public static void JointFallback()
+    {
+        var model = AssetDatabase.LoadAssetAtPath<ANDCModel>("Assets/Generated/Linear128.andc");
+        var pose = PoseBench.Read("Results", "holdout", model);
+        Array.Resize(ref pose, model.JointCount);
+        using var gpu = new NeuralProbe(Shader.Find("ANDC/Read Field"), model.VectorModel, 0, true);
+        BoundedProbe.Run(model.VectorModel, pose, gpu);
+    }
+
     public static void Linear()
     {
         var shader = Shader.Find("ANDC/Read Field");

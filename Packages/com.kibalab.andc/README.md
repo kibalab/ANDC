@@ -19,7 +19,7 @@ after a drop. The model is shared in advance and is not sent with each pose.
 
 Use Unity 2022.3 and Package Manager > Add package from disk. Select
 `Packages/com.kibalab.andc/package.json`. No Python libraries or SDKs are needed
-to run a trained model in Unity. This preview does not include a pretrained
+to run a trained model in Unity. This package does not include a pretrained
 model, Udon behaviour or transport.
 
 Both Humanoid and vector models use `.andc`. The importer reads the first
