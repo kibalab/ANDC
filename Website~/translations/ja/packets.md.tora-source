@@ -1,4 +1,4 @@
-Tora translation review v1 e22f38c5aa0a2317b5eb6d1637faf038a7f78f4ea1193596e28968a7b6f1978d
+Tora translation review v1 63389956bf6af93a9178d75d5950d4f7353aba06a11889766efdca970e4ecb85
 # Binary layouts
 
 All byte offsets start at zero. Multi-byte numbers are little-endian; bit fields are packed least-significant bit first. The endpoints agree on the layout out of band. A file magic such as `AND2` identifies a model, not a standard data packet.
@@ -46,19 +46,19 @@ The first 32 bytes of the [quickstart](quickstart.md) packet are shown with hexa
 
 The complete packet in byte order (decimal offsets, inclusive):
 
-```mermaid
-flowchart TD
-    Header["0..15 : Header"] --> Sequence["16..19 : Sequence"]
-    Sequence --> Directory["20..21 : Directory"]
-    Directory --> Prefix["22..24 : Block prefix"]
-    Prefix --> Levels["25..88 : 64 levels"]
-    Levels --> CRC["89..92 : CRC32"]
-```
+| Offset (size) | Contents |
+| --- | --- |
+| 0–15 (16 B) | Header |
+| 16–19 (4 B) | Sequence |
+| 20–21 (2 B) | Directory |
+| 22–24 (3 B) | Block prefix |
+| 25–88 (64 B) | 64 levels |
+| 89–92 (4 B) | CRC32 |
+| **Total** | **93 B** |
 
 - `5D 00` gives 93 bytes. `18` means cap 24 with no flags. `01` means two fields.
 - `2A 00 00 00` is sequence 42. `59 00` puts the exclusive end at byte 89, immediately before the CRC.
 - Offset 22 contains mode 2. `00 01` means 256 **decoded** bytes. The 64 one-byte levels begin at offset 25.
-- Size: 16 header + 4 sequence + 2 directory + 3 prefix + 64 levels + 4 CRC = 93 B.
 
 ## Compact variants {#compact-variants}
 

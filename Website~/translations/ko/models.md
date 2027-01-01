@@ -20,40 +20,55 @@ flowchart TD
 
 리틀 엔디언이며 매직은 ASCII 4바이트입니다. J는 Hips를 제외한 매핑 관절 수, N은 특징 수, K는 잠재 차원입니다. 쿼터니언은 xyzw 순서의 Float32 네 개입니다.
 
+표의 행 순서는 파일에 기록되는 순서입니다. `u8`과 `u32`는 각각 1바이트와 4바이트 부호 없는 정수이며 `quat`는 16바이트입니다.
+
 ### ANDP {#andp}
 
-```mermaid
-flowchart TD
-    Magic["ANDP"] --> Count["J : u32"]
-    Count --> Bones["boneId : u8[J]"]
-    Bones --> Frames["localRotation : quat[J]"]
-    Frames -->|다음 프레임| Frames
-```
+모델이 아닌 학습용 캡처입니다. 헤더와 본 ID는 한 번만 기록합니다. 이후 프레임마다 같은 본 순서로 `localRotation` 배열이 하나씩 이어집니다.
+
+| 필드 | 형식 (크기) |
+| --- | --- |
+| 매직 | `ANDP` (4 B) |
+| `J` | `u32` (4 B) |
+| `boneId` | `u8[J]` (J B) |
+| `localRotation` | `quat[J]` (16 × J B) |
 
 ### ANDV {#andv}
 
-```mermaid
-flowchart TD
-    Magic["ANDV"] --> Shape["N, K, rotations : u32"]
-    Shape --> Bits["width : u8[K/4]"]
-    Bits -->|rotations = 1| Reference["reference : quat[N/3]"]
-    Bits -->|rotations = 0| Matrices["행렬"]
-    Reference --> Matrices
-```
+수치 모델(`rotations = 0`)은 `width` 바로 뒤에 행렬을 저장합니다. 회전 모델(`rotations = 1`)은 그 사이에 특징 3개당 기준 쿼터니언 하나를 저장합니다.
+
+| 필드 | 형식 |
+| --- | --- |
+| 매직 | `ANDV` |
+| `N` | `u32` |
+| `K` | `u32` |
+| `rotations` | `u32` |
+| `width` | `u8[K/4]` |
+| `reference` | `quat[N/3]` (회전만) |
+| [행렬](#matrices) | `Float32` |
 
 ### AND1 / AND2 {#and1-and2}
 
-```mermaid
-flowchart TD
-    Magic["AND1 / AND2"] --> Shape["J : u32, K : u32"]
-    Shape --> Bones["boneId : u8[J]"]
-    Bones -->|AND2| Count["maxCorrections:u8 width:u8[K/4]"]
-    Count --> Reference["reference : quat[J]"]
-    Bones -->|AND1| Reference
-    Reference --> Matrices["행렬"]
-```
+열 제목은 각 파일의 첫 4바이트입니다. 두 포즈 모델 모두 `N = 3J`입니다. AND2에만 보정 개수 한도와 비트 수가 들어갑니다. 대시는 해당 필드가 공간을 차지하지 않는다는 뜻입니다.
 
-`ANDP`는 모델이 아니라 학습 데이터입니다. `ANDV`는 `rotations = 1`일 때만 기준 회전을 포함합니다. 포즈 모델은 `N = 3J`입니다. 행렬은 행 우선 Float32이며 각 행의 첫 값은 편향입니다. 인코더 `K × (N+1)` 다음에 디코더 `N × (2K+1)`가 옵니다. 행렬은 [프레임](packets.md)에 넣지 않습니다.
+| AND1 | AND2 |
+| --- | --- |
+| `J` (u32) | `J` (u32) |
+| `K` (u32) | `K` (u32) |
+| `boneId` (u8[J]) | `boneId` (u8[J]) |
+| - | `maxCorrections` (u8) |
+| - | `width` (u8[K/4]) |
+| `reference` (quat[J]) | `reference` (quat[J]) |
+| [행렬](#matrices) | [행렬](#matrices) |
+
+### 행렬 {#matrices}
+
+ANDV, AND1, AND2 모두 인코더 행렬 다음에 디코더 행렬을 저장합니다. 두 행렬은 행 우선 Float32이며 각 행의 첫 값은 편향입니다. 행렬은 미리 공유하는 모델 데이터로 [패킷](packets.md)에는 포함되지 않습니다.
+
+| 행렬 | 행 수 × 열 수 |
+| --- | --- |
+| 인코더 | K × (N + 1) |
+| 디코더 | N × (2K + 1) |
 
 ## Unity API {#unity}
 

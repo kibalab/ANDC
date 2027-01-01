@@ -20,40 +20,55 @@ flowchart TD
 
 リトルエンディアンでマジックは ASCII 4 バイトです。J は Hips を除く対応関節数、N は特徴数、K は潜在次元です。回転は xyzw 順の Float32 4 個です。
 
+表の行はファイル内の格納順です。`u8` と `u32` はそれぞれ 1 バイトと 4 バイトの符号なし整数で、`quat` は 16 バイトです。
+
 ### ANDP {#andp}
 
-```mermaid
-flowchart TD
-    Magic["ANDP"] --> Count["J : u32"]
-    Count --> Bones["boneId : u8[J]"]
-    Bones --> Frames["localRotation : quat[J]"]
-    Frames -->|次のフレーム| Frames
-```
+モデルではなく学習用の収録データです。ヘッダーとボーン ID は冒頭に一度だけ格納します。以降はフレームごとに同じボーン順で `localRotation` 配列が一つずつ続きます。
+
+| フィールド | 型（サイズ） |
+| --- | --- |
+| マジック | `ANDP` (4 B) |
+| `J` | `u32` (4 B) |
+| `boneId` | `u8[J]` (J B) |
+| `localRotation` | `quat[J]` (16 × J B) |
 
 ### ANDV {#andv}
 
-```mermaid
-flowchart TD
-    Magic["ANDV"] --> Shape["N, K, rotations : u32"]
-    Shape --> Bits["width : u8[K/4]"]
-    Bits -->|rotations = 1| Reference["reference : quat[N/3]"]
-    Bits -->|rotations = 0| Matrices["行列"]
-    Reference --> Matrices
-```
+数値モデル（`rotations = 0`）では `width` の直後に行列を格納します。回転モデル（`rotations = 1`）ではその間に特徴量 3 個につき基準回転を一つ格納します。
+
+| フィールド | 型 |
+| --- | --- |
+| マジック | `ANDV` |
+| `N` | `u32` |
+| `K` | `u32` |
+| `rotations` | `u32` |
+| `width` | `u8[K/4]` |
+| `reference` | `quat[N/3]` （回転のみ） |
+| [行列](#matrices) | `Float32` |
 
 ### AND1 / AND2 {#and1-and2}
 
-```mermaid
-flowchart TD
-    Magic["AND1 / AND2"] --> Shape["J : u32, K : u32"]
-    Shape --> Bones["boneId : u8[J]"]
-    Bones -->|AND2| Count["maxCorrections:u8 width:u8[K/4]"]
-    Count --> Reference["reference : quat[J]"]
-    Bones -->|AND1| Reference
-    Reference --> Matrices["行列"]
-```
+列見出しは各ファイルの先頭 4 バイトです。どちらも `N = 3J` です。補正数の上限とビット幅は AND2 のみが持ちます。ハイフンはそのフィールドにバイトを割り当てないことを表します。
 
-`ANDP` はモデルではなく学習データです。`ANDV` の基準回転は `rotations = 1` の場合だけあります。ポーズモデルでは `N = 3J` です。行列は行優先の Float32 で各行の先頭がバイアスです。エンコーダー `K × (N+1)`、デコーダー `N × (2K+1)` の順です。行列は[フレーム](packets.md)に含めません。
+| AND1 | AND2 |
+| --- | --- |
+| `J` (u32) | `J` (u32) |
+| `K` (u32) | `K` (u32) |
+| `boneId` (u8[J]) | `boneId` (u8[J]) |
+| - | `maxCorrections` (u8) |
+| - | `width` (u8[K/4]) |
+| `reference` (quat[J]) | `reference` (quat[J]) |
+| [行列](#matrices) | [行列](#matrices) |
+
+### 行列 {#matrices}
+
+ANDV、AND1、AND2 はエンコーダー行列、デコーダー行列の順に格納します。どちらも行優先の Float32 で各行の先頭がバイアスです。行列は事前に共有するモデルデータで、[パケット](packets.md)には含みません。
+
+| 行列 | 行数 × 列数 |
+| --- | --- |
+| エンコーダー | K × (N + 1) |
+| デコーダー | N × (2K + 1) |
 
 ## Unity API {#unity}
 

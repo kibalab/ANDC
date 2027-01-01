@@ -1,4 +1,4 @@
-Tora translation review v1 36ba7a8e146779df3a136cae665bc6fc167bb1de15c9c89380318700f57e7c4d
+Tora translation review v1 2966972a0c0e458e84955376377f44d5c071815e049563f40b701a2b61b83518
 # Model internals and files
 
 A `.andc` file contains shared parameters. Training consumes many examples; inference consumes one update. No sample history or Python runtime is required in the Player. [Train and import a model](training.md)
@@ -21,40 +21,55 @@ flowchart TD
 
 Little-endian. Magic is four ASCII bytes. J = mapped joints excluding Hips; N = features; K = latent width. Quaternions are four Float32 values in xyzw order.
 
+Each table lists fields in file order. `u8` and `u32` are unsigned integers of 1 and 4 bytes. `quat` occupies 16 bytes.
+
 ### ANDP {#andp}
 
-```mermaid
-flowchart TD
-    Magic["ANDP"] --> Count["J : u32"]
-    Count --> Bones["boneId : u8[J]"]
-    Bones --> Frames["localRotation : quat[J]"]
-    Frames -->|Next frame| Frames
-```
+Training capture, not a model. The header and bone IDs appear once. Each frame adds one `localRotation` array in the same bone order.
+
+| Field | Type (size) |
+| --- | --- |
+| Magic | `ANDP` (4 B) |
+| `J` | `u32` (4 B) |
+| `boneId` | `u8[J]` (J B) |
+| `localRotation` | `quat[J]` (16 × J B) |
 
 ### ANDV {#andv}
 
-```mermaid
-flowchart TD
-    Magic["ANDV"] --> Shape["N, K, rotations : u32"]
-    Shape --> Bits["width : u8[K/4]"]
-    Bits -->|rotations = 1| Reference["reference : quat[N/3]"]
-    Bits -->|rotations = 0| Matrices["Matrices"]
-    Reference --> Matrices
-```
+A numeric model (`rotations = 0`) stores the matrices directly after `width`. A rotation model (`rotations = 1`) inserts one reference quaternion per three features.
+
+| Field | Type |
+| --- | --- |
+| Magic | `ANDV` |
+| `N` | `u32` |
+| `K` | `u32` |
+| `rotations` | `u32` |
+| `width` | `u8[K/4]` |
+| `reference` | `quat[N/3]` (rotations only) |
+| [Matrices](#matrices) | `Float32` |
 
 ### AND1 / AND2 {#and1-and2}
 
-```mermaid
-flowchart TD
-    Magic["AND1 / AND2"] --> Shape["J : u32, K : u32"]
-    Shape --> Bones["boneId : u8[J]"]
-    Bones -->|AND2| Count["maxCorrections:u8 width:u8[K/4]"]
-    Count --> Reference["reference : quat[J]"]
-    Bones -->|AND1| Reference
-    Reference --> Matrices["Matrices"]
-```
+The column headers are the four-byte file signatures. Both formats use `N = 3J`. Only AND2 stores a correction limit and bit widths. A dash means no bytes are stored.
 
-`ANDP` is training data, not a model. `ANDV` includes references only when `rotations = 1`. Pose models use `N = 3J`. Matrices are row-major Float32, bias first in each row: encoder `K × (N+1)` then decoder `N × (2K+1)`. Never send these matrices as a [frame](packets.md).
+| AND1 | AND2 |
+| --- | --- |
+| `J` (u32) | `J` (u32) |
+| `K` (u32) | `K` (u32) |
+| `boneId` (u8[J]) | `boneId` (u8[J]) |
+| - | `maxCorrections` (u8) |
+| - | `width` (u8[K/4]) |
+| `reference` (quat[J]) | `reference` (quat[J]) |
+| [Matrices](#matrices) | [Matrices](#matrices) |
+
+### Matrices {#matrices}
+
+ANDV, AND1 and AND2 store the encoder matrix first, then the decoder matrix. Both are row-major Float32, with the bias first in each row. They are shared model data, not part of a [packet](packets.md).
+
+| Matrix | Rows × columns |
+| --- | --- |
+| Encoder | K × (N + 1) |
+| Decoder | N × (2K + 1) |
 
 ## Unity API {#unity}
 
