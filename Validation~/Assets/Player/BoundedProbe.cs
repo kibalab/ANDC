@@ -186,7 +186,7 @@ public static class BoundedProbe
         }
     }
 
-    public static void Run(ANDCVectorModel model, Quaternion[] pose)
+    public static void Run(ANDCVectorModel model, Quaternion[] pose, NeuralProbe gpu = null)
     {
         var schema = ANDCSchema.BoundedPose(model);
         var writer = new ANDCStream(schema) { Search = PoseSearch.Standard };
@@ -244,6 +244,60 @@ public static class BoundedProbe
         Tail(12, false, 0, 0, 0, 0, 0, 0, 128, 0, 0);
         Tail(8, true, 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2);
         Tail(8, false, 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 6);
+        void VerifyPose(int length, Quaternion[] expected)
+        {
+            Check(reader.TryDecode(packet, length, dst));
+            Check(dst.TryGetArray<Quaternion>(2, out var decoded));
+            var pixels = gpu?.ReadPose(packet, length);
+            for (int j = 0; j < decoded.Length; j++)
+            {
+                Angle(decoded[j], expected[j]);
+                if (pixels == null) continue;
+                var q = pixels[j];
+                Angle(new Quaternion(q.x, q.y, q.z, q.w), expected[j]);
+            }
+        }
+        var pair = new byte[] { 1, 0, 0, 0, 0, 0, 2, 3, 16, 128, 0, 4, 128, 0, 4, 32 };
+        Tail(128, true, pair);
+        Check(dst.TryGetArray<Quaternion>(2, out var joints));
+        Angle(joints[0], Quaternion.identity);
+        Angle(joints[49], new Quaternion(1, 0, 0, 0));
+        VerifyPose(prefix + pair.Length + 4, joints.ToArray());
+        Tail(128, true, pair.Concat(new byte[] { 1, 128, 128, 128 }).ToArray());
+        Tail(136, true, pair.Concat(new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2 }).ToArray());
+        snapshot = dst.Bytes(2).ToArray();
+        Tail(132, false, pair);
+        Tail(128, false, new byte[7]);
+        Tail(128, false, pair.Concat(new byte[] { 49, 128, 128, 128 }).ToArray());
+        Tail(136, false, pair.Concat(new byte[] { 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2 }).ToArray());
+        for (int i = 0; i < pair.Length; i++) Tail(128, false, pair.Take(i).ToArray());
+        pair[15] |= 128;
+        Tail(128, false, pair);
+        pair[15] &= 127;
+        pair[6] = (byte)(1 << (pose.Length & 7));
+        Tail(128, false, pair);
+        Check(dst.Bytes(2).SequenceEqual(snapshot));
+        var extreme = (Quaternion[])pose.Clone();
+        bool mixed = false;
+        for (int i = 0; i < extreme.Length; i++)
+        {
+            extreme[i] = pose[i] * Quaternion.Euler(80, 125, 40);
+            Check(src.TrySetArray(2, extreme) && writer.TryEncode(src, packet, out n));
+            if ((packet[8] & 128) != 0)
+            {
+                Check(n < 28 + (pose.Length * 35 + 7) / 8 + 4);
+                VerifyPose(n, extreme);
+                var buffer = new byte[n + 9];
+                Check(writer.TryEncode(src, buffer, 9, n, out size) && n == size);
+                Check(reader.TryDecode(buffer, 9, n, dst));
+                Array.Fill(buffer, (byte)23);
+                Check(!writer.TryEncode(src, buffer, 9, n - 1, out size) && size == 0 && buffer.All(b => b == 23));
+                mixed = true;
+                break;
+            }
+            extreme[i] = pose[i];
+        }
+        Check(mixed);
         var bad = (Quaternion[])pose.Clone();
         bad[0] = default;
         Check(src.TrySetArray(2, bad) && !writer.TryEncode(src, packet, out _));
