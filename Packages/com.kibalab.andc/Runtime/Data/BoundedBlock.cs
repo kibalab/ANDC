@@ -35,7 +35,7 @@ namespace K13A.ANDC
             _input = new float[layout.Field.model.LatentSize];
             _candidate = new byte[layout.Size];
             _preview = new byte[layout.Size];
-            _residual = new PoseResidual(layout.Field.capacity, layout.Field.tolerance);
+            _residual = new PoseResidual(layout);
         }
 
         internal static bool Valid(in Layout layout, byte[] data)
@@ -128,7 +128,6 @@ namespace K13A.ANDC
             if (search == PoseSearch.Adaptive) search = Select(budget);
             bool searchAll = fit || search == PoseSearch.Smallest;
             if (!searchAll && (uint)search >= _profiles.Length) return 0;
-            var input = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
             var decoded = MemoryMarshal.Cast<byte, Quaternion>(_preview.AsSpan());
             int first = searchAll ? 0 : (int)search;
             int end = searchAll ? _profiles.Length : first + 1;
@@ -141,10 +140,10 @@ namespace K13A.ANDC
                 int bytes = _predictor.Predict(_input, profile, _candidate, 0, _preview);
                 if (bytes == 0 || bytes > limit) continue;
                 int remaining = limit - bytes;
-                int tail = _residual.Write(input, decoded, _candidate, bytes, remaining, out int mode);
+                int tail = _residual.Write(data, decoded, _candidate, bytes, remaining, out int mode);
                 if (tail < 0 && fit && i == (int)PoseSearch.Standard &&
                     _predictor.RefinePose(_input, profile, _candidate, bytes, _preview, remaining))
-                    tail = _residual.Write(input, decoded, _candidate, bytes, remaining, out mode);
+                    tail = _residual.Write(data, decoded, _candidate, bytes, remaining, out mode);
                 if (tail < 0) continue;
                 written = bytes + tail;
                 packet[8] = (byte)((i << 5) | mode | (profile.Size - bytes));
@@ -172,13 +171,13 @@ namespace K13A.ANDC
             if (!_rotation)
                 return control == 0 && _predictor.Decode(packet, offset, end, data, _layout.Offset)
                     && Valid(_layout, data);
-            if ((control & 0x90) != 0) return false;
-            var profile = _profiles[control >> 5];
+            if ((control & 0x10) != 0) return false;
+            var profile = _profiles[(control >> 5) & 3];
             int start = offset + profile.Size - (control & 3);
             if (start <= offset || start > end ||
                 !_predictor.Decode(packet, offset, start, data, _layout.Offset, true, profile)) return false;
-            var joints = MemoryMarshal.Cast<byte, Quaternion>(data.AsSpan(_layout.Offset, _layout.Size));
-            return _residual.Read(joints, packet, start, end, control & 12);
+            return _residual.Read(data, packet, start, end,
+                control & (PoseResidual.Small | PoseResidual.Mask | PoseResidual.Absolute));
         }
     }
 }

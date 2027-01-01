@@ -382,3 +382,47 @@ Linear128 full-buffer Adaptive total is 1,293,191 B; Budget128 uses
 1,296,080 B. Budget128 is optional: it loses 51 fits on Holdout compared
 to the revised Linear128 FitBudget. The sets have been used for evaluation
 during development and are not a fresh generalization test.
+
+## Joint fallback in a synchronized crowd
+
+Baseline: `1b691ad`. Unity 2022.3.22f1 Windows Mono x64, DX11, RTX 4090,
+i9-13900K. Replay the same local Eku rig and MMD clip at times `i/30`
+for `i = 0..6179` with the same Eku128 model, Adaptive search and .25
+degree limit. Count the 6 B TSMP compression wrapper in each pose.
+Check the CPU decoder and the shared GPU pose texture against the source
+Hips and 50 local rotations on every frame.
+
+| Per pose | Whole-array fallback | Joint fallback |
+| --- | ---: | ---: |
+| Min / mean B | 132 / 151.04 | 132 / 148.83 |
+| P95 / P99 / max B | 160 / 257 / 257 | 157 / 164 / 176 |
+| Total B | 933,412 | 919,779 |
+| Whole-array packed frames | 141 | 0 |
+| Mean B on those 141 frames | 257 | 160.31 |
+| Mean CPU angle, degrees | .080316 | .081336 |
+| Mean CPU angle on those 141 frames | .039649 | .084344 |
+| Max CPU / GPU angle, degrees | .249750 / .249745 | .249750 / .249745 |
+
+All 141 exceptions used one absolute rotation (Spine). The other 6,039
+packets matched byte for byte. Hips position error was zero on both paths.
+The improvement is in the size tail, not in mean accuracy. To check the
+format without the local MMD assets, run `VerifyVectors.JointFallback`
+in the validation project with the Linear128 and holdout fixtures.
+
+Luma4 at 1920x1080, 8 px blocks provides 15,480 B per payload. Separate
+IDs send the same frame in phase, with no inter-avatar deduplication.
+The required bytes are `8 + avatars * (17 + poseBytes)`. The peak limit
+therefore changes from 56 to 80. With rendering enabled, the shared
+GPU skinning path updates 17 mesh parts per rig. Trace one root matrix
+per rig through the following render frame and check all parts at the end.
+
+| Test | Before | After |
+| --- | ---: | ---: |
+| 57 rigs, frames 5640..5759 | 6,819 / 6,840 | 6,840 / 6,840 |
+| 80 rigs, two runs of 3,090 frames | not run | 494,400 / 494,400 |
+| 81 rigs, frames 5640..5759 | not run | 9,719 / 9,720 |
+
+At frame 5700, 80 rigs need 15,448 B; 81 need 15,641 B, so one update
+was deferred. At 80 rigs, the uncapped local loop averaged 43.05 fps
+and three intervals exceeded 33.33 ms. This is a packet capacity and
+local playback test, not a sustained 60 fps or VRChat network guarantee.

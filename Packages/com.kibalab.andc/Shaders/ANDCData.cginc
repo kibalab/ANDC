@@ -10,6 +10,7 @@ static const uint ANDCBlockSparse = 5u;
 static const uint ANDCBlockNeural = 9u;
 static const uint ANDCBlockCompact = 10u;
 static const uint ANDCBlockBounded = 11u;
+static const uint ANDCAbsoluteJoints = 128u;
 
 static const uint ANDCTypeBool = 1u;
 static const uint ANDCTypeInt32 = 2u;
@@ -53,7 +54,8 @@ struct ANDCFieldView
     uint type, scalar, stride, count, mode, bit, width, size, network, tail, corrections, saved;
     float lower, stepSize;
     uint profile, residual;
-    uint2 jointMask;
+    uint2 jointMask, absoluteMask;
+    uint absoluteStart;
 };
 
 uint ANDCBits(uint2 origin, uint bit, uint bits)
@@ -94,7 +96,7 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
                 fixedLayout.x = (uint)_ANDCSchema.Load(int3(ANDCRawColumn, 0, 0)).x;
             }
             else if (v.control != ANDCPackedBlock && v.control != ANDCRawBlock &&
-                     (v.control & 0x90u) != 0) return false;
+                     ((v.control & 0x10u) != 0 || (v.control & 0x84u) == 0x84u)) return false;
             v.fixedStart = 9;
             v.directory = 9 + fixedLayout.x;
             return bytes >= v.directory + 4;
@@ -131,6 +133,17 @@ bool ANDCCheckCrc(ANDCView v)
         [unroll] for (uint j = 0; j < 8; j++) crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xedb88320u);
     }
     return ~crc == ANDCBits(v.origin, (v.length - 4) * 8, 32);
+}
+
+bool ANDCReadJointMask(uint2 origin, uint bit, uint count, out uint2 mask)
+{
+    mask = 0;
+    if (count == 0 || count > 64) return false;
+    uint bits = (count + 7u) & ~7u;
+    mask.x = ANDCBits(origin, bit, min(32u, bits));
+    if (bits > 32) mask.y = ANDCBits(origin, bit + 32, bits - 32);
+    uint last = count <= 32 ? mask.x : mask.y;
+    return any(mask != 0) && ((count & 31u) == 0 || (last >> (count & 31u)) == 0);
 }
 
 bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
@@ -186,7 +199,7 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
             }
             f.mode = ANDCBlockBounded;
             f.saved = v.control & 3u;
-            f.profile = v.control >> 5;
+            f.profile = (v.control >> 5) & 3u;
             f.residual = v.control & 12u;
             uint4 sizes = (uint4)_ANDCSchema.Load(int3(1 + 4 * net.x,f.network,0));
             uint latent = sizes[f.profile];
@@ -194,18 +207,41 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
                 (f.saved > 0 && (net.x + 3) / 4 < f.saved + 2)) return false;
             f.tail = f.bit + 8 * (latent - f.saved);
             uint tailBytes = payload + f.saved - latent;
+            uint maskSize = (f.count + 7) / 8;
+            if ((v.control & ANDCAbsoluteJoints) != 0)
+            {
+                if (maskSize >= tailBytes || !ANDCReadJointMask(v.origin, f.tail, f.count, f.absoluteMask))
+                    return false;
+                uint rotationBits = (countbits(f.absoluteMask.x) + countbits(f.absoluteMask.y)) * f.size;
+                uint prefix = maskSize + (rotationBits + 7) / 8;
+                if (prefix > tailBytes) return false;
+                f.absoluteStart = f.tail + 8 * maskSize;
+                f.tail += 8 * prefix;
+                tailBytes -= prefix;
+                uint padding = (8 - (rotationBits & 7u)) & 7u;
+                if (padding != 0 && ANDCBits(v.origin, f.tail - padding, padding) != 0) return false;
+            }
             uint stride = (f.residual & 4u) != 0 ? 2 : 4;
             if (tailBytes == 0) return f.residual == 0;
             if (f.residual < 8)
             {
                 f.corrections = tailBytes / stride;
-                return tailBytes % stride == 0 && f.corrections <= f.count;
+                if (tailBytes % stride != 0 || f.corrections > f.count) return false;
+                if (f.absoluteStart != 0)
+                {
+                    uint next = 0;
+                    [loop] for (uint k = 0; k < f.corrections; k++)
+                    {
+                        uint joint = ANDCBits(v.origin, f.tail + 32 * k, 6);
+                        if (joint < next || joint >= f.count ||
+                            (f.absoluteMask[joint >> 5] & (1u << (joint & 31u))) != 0) return false;
+                        next = joint + 1;
+                    }
+                }
+                return true;
             }
-            uint maskSize = (f.count + 7) / 8;
-            if (f.count > 64 || maskSize >= tailBytes) return false;
-            f.jointMask.x = ANDCBits(v.origin, f.tail, min(32u,maskSize * 8));
-            if (maskSize > 4) f.jointMask.y = ANDCBits(v.origin, f.tail + 32, maskSize * 8 - 32);
-            if ((f.count & 31u) != 0 && (f.jointMask[f.count >> 5] >> (f.count & 31u)) != 0) return false;
+            if (maskSize >= tailBytes || !ANDCReadJointMask(v.origin, f.tail, f.count, f.jointMask) ||
+                any((f.jointMask & f.absoluteMask) != 0)) return false;
             f.corrections = countbits(f.jointMask.x) + countbits(f.jointMask.y);
             f.tail += 8 * maskSize;
             return maskSize + (f.corrections * (8 * stride - 6) + 7) / 8 == tailBytes;
@@ -449,6 +485,17 @@ bool ANDCTryReadBits(ANDCFieldView f, uint element, out uint4 result)
 {
     result = 0;
     if (element >= f.count) return false;
+    if (f.absoluteStart != 0)
+    {
+        uint word = f.absoluteMask[element >> 5];
+        uint flag = 1u << (element & 31u);
+        if ((word & flag) != 0)
+        {
+            element = countbits(word & (flag - 1)) + (element < 32 ? 0 : countbits(f.absoluteMask.x));
+            f.mode = ANDCBlockPacked;
+            f.bit = f.absoluteStart;
+        }
+    }
     [branch] if (f.mode >= ANDCBlockNeural && f.mode <= ANDCBlockBounded) return ANDCNeural(f, element, result);
     uint bit = f.bit;
     if (f.mode == ANDCBlockRaw) bit += element * f.stride * 8;
