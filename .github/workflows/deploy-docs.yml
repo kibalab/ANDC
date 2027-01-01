@@ -1,0 +1,62 @@
+name: Deploy ANDC documentation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Website~/**'
+      - '.github/workflows/deploy-docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Check and build the Tora manual
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Tora CLI 0.15.0
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o tora.zip https://tora.kiba.red/downloads/Tora-Server-0.15.0-x64.zip
+          echo '173751f6727c44d21de303410ef4eb6fba42e1e31b41e45c11d354e0606bd909  tora.zip' | sha256sum --check
+          unzip -p tora.zip tora > tora
+          chmod +x tora
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Validate all three languages and build the website
+        run: |
+          tora check Website~
+          tora translations Website~ --check
+          tora build Website~ --target web --out build
+          test -s Website~/build/index.html
+          test -s Website~/build/ko/index.html
+          test -s Website~/build/ja/index.html
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: Website~/build
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

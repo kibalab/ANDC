@@ -1,0 +1,55 @@
+# C# API
+
+어셈블리에 `K13A.ANDC` 참조를 추가하고 같은 이름의 네임스페이스를 가져오세요. 인덱스는 0부터 시작합니다. 독립 작업 단위마다 스키마·스트림·프레임·버퍼를 한 번 생성합니다. [전체 예제](streaming.md)
+
+## ANDCField / ANDCProfile {#definition}
+
+```csharp
+var field = new ANDCField("dimmers", FieldType.Float32Array, 128)
+{
+    policy = CompressionPolicy.ErrorBounded,
+    minimum = 0f, maximum = 1f, tolerance = 0.002f
+};
+var schema = new ANDCSchema(DecoderTarget.Portable, field);
+```
+
+- `ANDCField(string key, FieldType type, int capacity = 1)`는 값 타입을 만듭니다. 기본값은 `Lossless`, `Component`, 범위 0~1, 허용 오차 0.001, `absoluteFloor` 0, `bits` 12, `model` 없음입니다. 용량은 타입 배열이면 원소 수, 텍스트와 원시 바이트면 바이트 수입니다. [정책과 단위](schema.md)
+- `ANDCProfile.CreateSchema()`는 에셋에서 새 스키마를 만듭니다. 한 번 생성한 결과를 재사용하세요. 지원하지 않는 조합을 조정하거나 맞지 않는 모델을 제외할 수 있으므로 최종 필드를 확인하세요.
+
+## ANDCSchema {#schema}
+
+`new ANDCSchema(params ANDCField[] fields)`의 기본 대상은 `Cpu`입니다. 변경할 때는 첫 인수로 대상을 넘깁니다. 잘못된 정의는 생성 시 `ArgumentException`을 일으킬 수 있습니다. 원본 필드를 나중에 수정해도 스키마는 바뀌지 않습니다.
+
+| 멤버 | 의미 |
+| --- | --- |
+| `Count`, `this[i]`, `IndexOf(key)` | 키를 미리 조회하고 −1이면 인덱스로 사용하지 않습니다. |
+| `Target`, `Fingerprint` | 프로세스 사이는 64비트 지문으로 비교합니다. 한 스트림 안에서는 같은 객체를 사용합니다. |
+| `FieldOffset(i)`, `FieldCapacity(i)`, `RawCapacity` | 패킷이 아닌 프레임 저장소의 오프셋과 크기입니다. 단위는 바이트입니다. |
+| `MinPacketSize`, `MaxPacketSize` | 바이트 단위 하한과 할당 권장 크기입니다. 실제 길이만 전송합니다. |
+
+`Compact(target, maxCorrections, fields)`와 `BoundedCompact(target, fields)`는 고정 구성용입니다. 매핑된 회전은 `ANDCVectorModel`을 넘겨 `CompactPose(model, maxCorrections, thresholdDegrees, target)` 또는 `BoundedPose(model, maxDegrees, target)`로 만듭니다. `IsCompact`, `IsBoundedCompact`, `MaxCorrections`로 확인하세요. [형식 차이](architecture.md#formats)
+
+## ANDCFrame {#frame}
+
+| 호출 | 동작 |
+| --- | --- |
+| `Clear()`, `Remove(i)`, `Has(i)` | 전체 또는 개별 필드의 존재 표시를 지우거나 확인합니다. 빈 배열은 존재합니다. |
+| `TrySet<T>(i, value)`, `TryGet<T>(i, out value)` | 선언과 같은 unmanaged 단일 값만 사용합니다. 숫자 변환은 없습니다. |
+| `TrySetArray<T>`, `TryGetArray<T>` | `T[]` 또는 `ReadOnlySpan<T>`에서 복사합니다. 읽은 뷰를 보관하려면 수정하거나 다시 디코딩하기 전에 복사합니다. |
+| `TrySetBytes(i, bytes)`, `Bytes(i)` | 직렬화된 필드 데이터를 검증합니다. 누락과 빈 값은 `Has`로 구분합니다. |
+| `TrySetString` / `GetString`, `TrySetStrings` / `GetStrings` | UTF-8입니다. null 문자열은 빈 값으로 처리하고 null 배열은 거부합니다. 읽을 때 메모리를 할당할 수 있습니다. |
+
+## ANDCStream {#stream}
+
+```csharp
+bool TryEncode(ANDCFrame source, byte[] packet, out int written)
+bool TryEncode(ANDCFrame source, byte[] packet, int offset, int budget, out int written)
+bool TryDecode(byte[] packet, int length, ANDCFrame destination)
+bool TryDecode(byte[] packet, int offset, int length, ANDCFrame destination)
+```
+
+오프셋과 길이는 바이트 단위입니다. 인코딩 실패 시 false와 길이 0을 반환하므로 이전 버퍼를 보내지 마세요. 디코딩 실패 시 직전 프레임이 유지됩니다. 성공하면 포함된 필드만 덮는 게 아니라 프레임 전체를 교체합니다. 제한 오차 포즈의 `Search` 기본값은 `PoseSearch.Adaptive`입니다.
+
+## ANDCAnalyzer {#analyzer}
+
+`Measure(frame, budget = 65535)`는 왕복 검사를 실행합니다. `Savings`(비율), `MaxPacketBytes`, `EncodeMicroseconds`, `DecodeMicroseconds`를 해석하기 전에 `Frames`와 `Rejected`를 함께 확인하세요. 필드별로 `analyzer[i].PeakError`, `Violations`, `Blocks(mode)`를 확인합니다. [별도 측정](measurement.md)에서 사용하세요.
