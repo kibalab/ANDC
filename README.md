@@ -2,7 +2,7 @@
 
 **Adaptive Neural Data Compression** is a C# library for Unity that compresses typed data into independent packets. Keep identifiers exact, set error limits for measurements and rotations, or trade precision for a smaller packet. Decode in C# or read individual fields in HLSL.
 
-[Developer manual](Website~/docs/index.md) · [한국어 문서](Website~/translations/ko/index.md) · [Releases](https://github.com/kibalab/ANDC/releases) · [Issues](https://github.com/kibalab/ANDC/issues)
+[Developer manual](https://kibalab.github.io/ANDC/) · [한국어 문서](https://kibalab.github.io/ANDC/ko/) · [Releases](https://github.com/kibalab/ANDC/releases) · [Issues](https://github.com/kibalab/ANDC/issues)
 
 ## Install
 
@@ -47,7 +47,7 @@ if (input.TrySet(0, 42) && input.TrySetArray(1, levels) &&
 }
 ```
 
-The [runnable Unity example](Website~/docs/quickstart.md) encodes 260 bytes of values into **93 bytes**, including the packet header and CRC. The same schema produces 33 bytes for all zeros and 285 bytes when the first value of the ramp is outside the configured range. [How block selection works](Website~/docs/compression.md).
+The [runnable Unity example](https://kibalab.github.io/ANDC/quickstart/) encodes 260 bytes of values into **93 bytes**, including the packet header and CRC. The same schema produces 33 bytes for all zeros and 285 bytes when the first value of the ramp is outside the configured range. [How block selection works](https://kibalab.github.io/ANDC/compression/).
 
 For continuous use, allocate once and send only the first `size` bytes after a successful encode. Each endpoint needs the same schema and any referenced model. No previous packet is required. The application owns transport, ordering and playback.
 
@@ -55,11 +55,11 @@ For continuous use, allocate once and send only the first `size` bytes after a s
 
 | Task | Guide |
 | --- | --- |
-| Design a schema for controls, transforms, text or binary data | [Types and policies](Website~/docs/schema.md) · [Streaming API](Website~/docs/streaming.md) |
-| Compress correlated channels with a learned predictor | [Training](Website~/docs/training.md) · [Measurement](Website~/docs/measurement.md) |
-| Capture and replay local joint rotations | [Humanoid poses](Website~/docs/poses.md) · [Model format](Packages/com.kibalab.andc/Documentation~/Humanoid.md) |
-| Read a field without decoding an entire frame on the CPU | [Shader API](Website~/docs/shaders.md) |
-| Inspect or implement a packet reader | [Worked example](Website~/docs/packets.md) · [Bit-level specification](Packages/com.kibalab.andc/Documentation~/Data.md) |
+| Design a schema for controls, transforms, text or binary data | [Types and policies](https://kibalab.github.io/ANDC/schema/) · [Streaming API](https://kibalab.github.io/ANDC/streaming/) |
+| Compress correlated channels with a learned predictor | [Training](https://kibalab.github.io/ANDC/training/) · [Measurement](https://kibalab.github.io/ANDC/measurement/) |
+| Capture and replay local joint rotations | [Humanoid poses](https://kibalab.github.io/ANDC/poses/) · [Model format](Packages/com.kibalab.andc/Documentation~/Humanoid.md) |
+| Read a field without decoding an entire frame on the CPU | [Shader API](https://kibalab.github.io/ANDC/shaders/) |
+| Inspect or implement a packet reader | [Worked example](https://kibalab.github.io/ANDC/packets/) · [Bit-level specification](Packages/com.kibalab.andc/Documentation~/Data.md) |
 
 ## Development
 

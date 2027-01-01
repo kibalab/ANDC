@@ -21,6 +21,8 @@ tora build Website~ --target web --out build
 tora build Website~ --target help --out help
 ```
 
-The web output is in `Website~/build/`. For offline access, keep `Website~/help/` together and open `index.html`. Neither build publishes anything.
+The web output is in `Website~/build/`. For offline access, keep `Website~/help/` together and open `index.html`. Neither local build publishes anything.
+
+The [Pages workflow](../.github/workflows/deploy-docs.yml) checks both languages and deploys [the public manual](https://kibalab.github.io/ANDC/) when `Website~/` or the workflow changes on `main`. To redeploy without changing files, run **Deploy ANDC documentation** on `main` in GitHub Actions. This does not publish a package release.
 
 For example changes, install the tag in [Your first packet](docs/quickstart.md) in a clean Unity project. Run `ChannelLoopback` in Play Mode, compare the packet sizes in [Block selection](docs/compression.md), and check the [shader example](docs/shaders.md) against the same 64 decoded values.

@@ -23,6 +23,6 @@ Use `K13A.ANDC`. Create an `ANDCSchema` in code or build a Data Profile and call
 
 - [Data guide and packet format](Documentation~/Data.md): policies, budgets, C# and HLSL, vector models and Compact layouts.
 - [Humanoid guide](Documentation~/Humanoid.md): export training poses, train a model and run the **Local Loopback** sample on two matching rigs.
-- [Developer manual](https://github.com/kibalab/ANDC/tree/main/Website~/docs) · [한국어 문서](https://github.com/kibalab/ANDC/tree/main/Website~/translations/ko) · [Report an issue](https://github.com/kibalab/ANDC/issues)
+- [Developer manual](https://kibalab.github.io/ANDC/) · [한국어 문서](https://kibalab.github.io/ANDC/ko/) · [Report an issue](https://github.com/kibalab/ANDC/issues)
 
 Training is optional. The package includes trainers in `Tools~` but no pretrained weights or motion captures. Distribute matching models and schemas separately from packets.
