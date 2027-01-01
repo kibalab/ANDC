@@ -1,8 +1,10 @@
 # ANDC
 
-**Adaptive Neural Data Compression (ANDC)** is a compression model for real-time data streaming. Each update is an independent packet, so a receiver can resume decoding after a dropped packet without waiting for a keyframe.
+[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-The Unity library supports lossless identifiers, bounded errors for measurements and rotations, and optional learned predictors for correlated data. Decode a full frame in C# or read individual fields in HLSL.
+**Adaptive Neural Data Compression (ANDC)** is a Unity library for compressing typed data in real time. Each update is an independent packet, so a receiver can resume decoding after a dropped packet without waiting for a keyframe.
+
+It supports lossless identifiers, bounded errors for measurements and rotations, and optional learned predictors for correlated data. Decode a full frame in C# or read individual fields in HLSL.
 
 [English manual](https://kibalab.github.io/ANDC/) · [한국어 문서](https://kibalab.github.io/ANDC/ko/) · [日本語ドキュメント](https://kibalab.github.io/ANDC/ja/) · [Releases](https://github.com/kibalab/ANDC/releases) · [Issues](https://github.com/kibalab/ANDC/issues)
 
@@ -53,15 +55,21 @@ The [runnable Unity example](https://kibalab.github.io/ANDC/quickstart/) encodes
 
 For continuous use, allocate once and send only the first `size` bytes after a successful encode. Each endpoint needs the same schema and any referenced model. No previous packet is required. The application owns transport, ordering and playback.
 
+## Measurements
+
+In a Unity 2022.3 Windows Mono Player test, 128 correlated lighting channels went from **512 B to 41.64 B on average** (37–153 B, 1,200 updates). Peak absolute error was 0.001986 against a 0.002 limit. A single Boolean grew from 1 B to 21 B in a separate test. These counts include framing but exclude shared weights and transport. [Results and methodology](https://kibalab.github.io/ANDC/benchmarks/) · [When to use ANDC](https://kibalab.github.io/ANDC/why/)
+
 ## Choose a workflow
 
 | Task | Guide |
 | --- | --- |
-| Design a schema for controls, transforms, text or binary data | [Types and policies](https://kibalab.github.io/ANDC/schema/) · [Streaming API](https://kibalab.github.io/ANDC/streaming/) |
-| Compress correlated channels with a learned predictor | [Training](https://kibalab.github.io/ANDC/training/) · [Measurement](https://kibalab.github.io/ANDC/measurement/) |
+| Design a schema for controls, transforms, text or binary data | [C# API](https://kibalab.github.io/ANDC/csharp/) · [Types and policies](https://kibalab.github.io/ANDC/schema/) · [Streaming API](https://kibalab.github.io/ANDC/streaming/) |
+| Compress correlated channels with a learned predictor | [Model internals](https://kibalab.github.io/ANDC/models/) · [Training](https://kibalab.github.io/ANDC/training/) · [Measurement](https://kibalab.github.io/ANDC/measurement/) |
 | Capture and replay local joint rotations | [Humanoid poses](https://kibalab.github.io/ANDC/poses/) · [Model format](Packages/com.kibalab.andc/Documentation~/Humanoid.md) |
-| Read a field without decoding an entire frame on the CPU | [Shader API](https://kibalab.github.io/ANDC/shaders/) |
+| Read a field without decoding an entire frame on the CPU | [Shader setup](https://kibalab.github.io/ANDC/shaders/) · [HLSL API](https://kibalab.github.io/ANDC/hlsl/) |
 | Inspect or implement a packet reader | [Worked example](https://kibalab.github.io/ANDC/packets/) · [Bit-level specification](Packages/com.kibalab.andc/Documentation~/Data.md) |
+
+[Packet pipeline](https://kibalab.github.io/ANDC/architecture/) · [Troubleshooting](https://kibalab.github.io/ANDC/troubleshooting/)
 
 ## Development
 
@@ -70,3 +78,7 @@ For continuous use, allocate once and send only the first `size` bytes after a s
 - [Tora manual](Website~/README.md): build and preview the English, Korean and Japanese documentation.
 
 For a bug report, include the Unity and package versions, decoder target, field definitions, byte budget and a minimal failing input. For compression changes, compare packet sizes, reconstruction errors and rejected frames on the same input. Include a round-trip test with your pull request.
+
+## License
+
+[MIT](LICENSE.md) © 2026 KIBA_Labs.

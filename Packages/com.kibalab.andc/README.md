@@ -26,3 +26,5 @@ Use `K13A.ANDC`. Create an `ANDCSchema` in code or build a Data Profile and call
 - [English manual](https://kibalab.github.io/ANDC/) · [한국어 문서](https://kibalab.github.io/ANDC/ko/) · [日本語ドキュメント](https://kibalab.github.io/ANDC/ja/) · [Report an issue](https://github.com/kibalab/ANDC/issues)
 
 Training is optional. The package includes trainers in `Tools~` but no pretrained weights or motion captures. Distribute matching models and schemas separately from packets.
+
+[C# API](https://kibalab.github.io/ANDC/csharp/) · [HLSL API](https://kibalab.github.io/ANDC/hlsl/) · [Benchmarks](https://kibalab.github.io/ANDC/benchmarks/) · [Troubleshooting](https://kibalab.github.io/ANDC/troubleshooting/) · [MIT](LICENSE.md)
