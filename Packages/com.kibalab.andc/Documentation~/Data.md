@@ -105,8 +105,11 @@ python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Assets/Levels
 
 Use different training and validation captures. Supply one row per sample,
 without a header, as CSV or a 2-D NumPy file. Use 4 to 1024 finite scalar
-components. For rotations use `--rotations` with xyzw groups or a pair of
-`.andcposes` captures. Tolerance is in degrees for rotations. Choose a latent
+components. With `--rotations`, supply 2 to 256 unit xyzw quaternions per
+CSV or NumPy row (8 to 1024 columns), or two matching `.andcposes` captures
+with at least two joints. Each rotation projects to three components and
+the first latent group needs four. For a single rotation, use an untrained
+`Quaternion` field instead. Tolerance is in degrees for rotations. Choose a latent
 budget in multiples of four bytes and compare final packets, not just latent
 size. The trainer's estimates are before fallback and packet overhead.
 

@@ -36,7 +36,7 @@ def main():
     p.add_argument("data", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--test", type=Path, required=True)
-    p.add_argument("--rotations", action="store_true")
+    p.add_argument("--rotations", action="store_true", help="Use at least two unit xyzw quaternions per sample; tolerance is in degrees")
     p.add_argument("--linear", action="store_true", help="Use the closed-form rotation model without quadratic terms")
     p.add_argument("--bytes", type=int, default=32)
     p.add_argument("--rank", type=int, default=128)
@@ -65,6 +65,8 @@ def main():
         p.error("Evaluation layout differs from training")
     reference = torch.empty(0)
     if args.rotations:
+        if train.size(1) < 2:
+            p.error("--rotations requires at least two quaternions per sample. For one rotation, use a Quaternion field without training.")
         reference = torch.linalg.eigh(torch.einsum("bji,bjk->jik", train, train))[1][:, :, -1].contiguous()
         train = project(train, reference)
         test = project(test, reference)
