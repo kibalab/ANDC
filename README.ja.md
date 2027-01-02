@@ -1,4 +1,7 @@
-# ANDC
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/ANDC-Badge-dark.png">
+  <img alt="ANDC" src=".github/assets/ANDC-Badge-light.png" width="100%">
+</picture>
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
