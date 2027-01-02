@@ -51,6 +51,12 @@ bool TryDecode(byte[] packet, int offset, int length, ANDCFrame destination)
 
 Offsets and lengths count bytes. Failed encoding returns false and zero bytes; do not send the old buffer. Failed decoding preserves the previous frame. Successful decoding replaces it, not just present fields. `Search` defaults to `PoseSearch.Adaptive` for bounded poses.
 
+**Compact/2 predictors (0.3.0).** Call `WithAlternatives(params ANDCVectorModel[] models)` once on a single bounded schema. It returns a new schema with the primary at index 0 and one to three distinct alternatives. Construct both frames and the stream from that result. Iterate `0 <= i < schema.CandidateCount`; compare `schema.Candidate(i).Fingerprint` across endpoints, not the index. [Example and matching rules](models.md#model-selection)
+
+- `SelectionInterval` defaults to 1 (search every encode). With 30, up to 29 more successful encodes reuse the winner. If it no longer fits the byte budget the search resumes immediately.
+- Read `LastCandidate` only after a successful Compact encode or decode. It starts at −1. A failed call does not identify a new candidate.
+- `QuantizeCorrections` initially follows the primary model. Set it on the sending stream for all candidates. This allows [8-bit numeric corrections](packets.md#numeric-corrections), not lower precision for rotations. Update readers first.
+
 ## ANDCAnalyzer {#analyzer}
 
 `Measure(frame, budget = 65535)` runs a round trip. Check `Rejected` alongside `Frames` before interpreting `Savings` (a fraction), `MaxPacketBytes`, `EncodeMicroseconds` and `DecodeMicroseconds`. For each field inspect `analyzer[i].PeakError`, `Violations` and `Blocks(mode)`. Use it in a [separate measurement run](measurement.md).

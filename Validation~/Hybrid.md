@@ -253,6 +253,190 @@ mobile, IL2CPP or live network testing.
 
 ## Linear calibration
 
+### Optional Compact/2 predictor selection
+
+Run `ModelSelectionProbe.Run` after preparing Linear128, Extended128 and
+Calibrated128 in that order. Supply Challenge, Blind, and optionally the
+additional motion described below. Every candidate has the same 51 joints,
+Adaptive search and .25 degree cap. Receivers register models in reverse order.
+The test checks every CPU result, samples GPU rotations, measures only the
+sender encode call and checks zero steady-state allocations for encode/decode.
+It checks every exact selection against all three independent encoders.
+
+Unity 2022.3.22f1 Editor, D3D11. Values are **mean B / peak B** with no cap.
+
+| Split | Linear128 | Best of three each frame | Reselect every 30 |
+| --- | --- | --- | --- |
+| Challenge | 123.57 / 141 | 118.31 / 125 | 119.32 / 131 |
+| Blind | 118.36 / 127 | 117.68 / 120 | 118.22 / 127 |
+| Additional motion | 146.34 / 181 | 140.45 / 158 | 142.59 / 192 |
+
+On the additional motion, mean encode times were 61.42, 184.66 and
+66.01 us, respectively. The interval trades optimality for time and can
+increase peak size. Passing **160 B** to the encoder forces a new search
+if the last winner cannot fit. With the 30-frame interval, accepted packets
+changed from 6,125 to 6,179 of 6,179; mean 142.31 B, peak 159 B, 66.83 us.
+Both approaches accepted every Challenge and Blind frame at this cap.
+Packet sizes include ANDC framing only. Reusing the winner requires no
+receiver history. Fit and quality on other productions are not guaranteed.
+
+### GPU cost of selecting a predictor
+
+Run `ModelSelectionProbe.ExportGpu` with the same models and Challenge split.
+Build [GpuCost.cpp](GpuCost.cpp) as in [the benchmark instructions](ANDC.md).
+Pass `SingleLinear128.gpu` for the reference shader from `db4012c`, then the
+same file and `SelectedLinear128.gpu` for the current shader. Both fixtures
+sample the same 256 poses. The second uses the shortest packet per pose
+across Linear128, Extended128 and Calibrated128. The reference shader does
+not understand a model atlas.
+
+```powershell
+& './Validation~/Results/GpuCost.exe' 'Packages/com.kibalab.andc/Shaders/ANDCData.cginc' 'Validation~/Results/SingleLinear128.gpu' 'Validation~/Results/SelectedLinear128.gpu'
+```
+
+Windows D3D11 timestamps, median / p95 microseconds per draw of 256 x 51
+joint rotations. These measure decoding, not transfer, validation, skinning
+or rendering an avatar.
+
+| Device | Reference, single | Current, single | Current, mixed |
+| --- | ---: | ---: | ---: |
+| RTX 4090 | 5.11 / 5.12 | 5.12 / 5.25 | 5.86 / 5.89 |
+| UHD Graphics 770 | 269.32 / 270.98 | 270.34 / 271.64 | 293.39 / 294.70 |
+
+Maximum absolute difference from the CPU reference was 2.09e-7 per
+quaternion component. Single-model median times differed by less than
+0.4%. Mixed packets cost about 14% and 9% more than current single-model
+packets, respectively. This includes the change in packet contents as
+well as the lookup; it does not isolate lookup time.
+
+### Shader integration checks
+
+In the Windows validation project run `Verify.Run`, `VerifyVectors.Run`,
+`VerifyVectors.JointFallback`, `VerifyVectors.Corrections` and
+`ModelSelectionProbe.Run` on D3D11. The original model test ran 26 models
+on the test and holdout splits. All checks passed. The TSMP adapter's
+`PaletteProbe.Run` also passed after caching the three header words.
+Expanding the external word reader repeatedly for both schema lookup and
+validation had crashed UnityShaderCompiler on the palette and field paths.
+
+For a cross-package check, use the TSMP adapter's `NumericBenchmark.Run`
+and `NumericGpuProbe.Run` with the synthetic Lights model. Enable
+`Quantize Corrections` on the sender's numeric model only after updating
+the CPU and shader readers. On 1,200 updates, **including TSMP NetworkFrame
+overhead**, Compact/2 mean / p99 / maximum bytes changed from
+61.64 / 173 / 173 to 59.47 / 105 / 173. The maximum absolute error changed
+from .0019858 to .0019997 at a .002 limit. In the Luma4 shader loopback
+frame 25 went from 173 to 99 B while frame 100 still needed 173 B. Both
+decoded within tolerance. Provision for the peak, not the mean.
+
+For the Android compile check, use a validation project with Android Build
+Support and a local reference to the package. Run the following with
+`$lab` set to the absolute project path. The probe restores the graphics
+API selection after building.
+
+```powershell
+& $unity -batchmode -quit -buildTarget Android -projectPath $lab -executeMethod MobileShaderProbe.Run -logFile "$lab/Logs/mobile.log" | Out-Null
+```
+
+By default this builds ANDCRead and ANDCDecode. To check integration,
+install the adapter, Core and Luma4 in the same project. Append
+`-andcExtraShaders` and one comma-separated argument with these paths:
+
+```text
+Packages/com.kibalab.tsmp.compression.andc/Shaders/ValidatePose.shader
+Packages/com.kibalab.tsmp.compression.andc/Shaders/PosePalette.shader
+Packages/com.kibalab.tsmp.core/Shaders/TSMPShaderChannel.shader
+Packages/com.kibalab.tsmp.core/Shaders/TSMPHumanoidSkinPalette.shader
+Packages/com.kibalab.tsmp.core/Shaders/TSMPHumanoidPosePalette.shader
+Packages/com.kibalab.tsmp.codec.luma4/Runtime/Shaders/TSMPPrepareLuma4Calibration.shader
+Packages/com.kibalab.tsmp.codec.luma4/Runtime/Shaders/TSMPDecodeLuma4Bytes.shader
+```
+
+Unity 2022.3.6f1 (the installed editor with Android Build Support)
+successfully built both nine-shader bundles: Vulkan 220,963 B and OpenGL
+ES 3 129,765 B. The compiler warned about signed/unsigned conversion in
+Publish Shader Channel and possible uninitialized values in Luma4Block
+and SampleBlockLuma. This checks shader compilation only, not an APK,
+on-device decoding, graphics driver compatibility or Quest performance.
+
+### Player replay on a device
+
+Run `ModelSelectionProbe.ExportGpu` on the desktop first. Use the same
+`Results/SingleLinear128.gpu` and `Results/SelectedLinear128.gpu` files
+on both platforms. These test inputs contain model and motion data; only
+build with fixtures you are entitled to use, and do not publish the player.
+Use a disposable copy of the validation project for a different Unity
+version. Reference the package under test, not a previously installed build.
+
+```powershell
+& $unity -batchmode -quit -buildTarget Win64 -projectPath $lab -executeMethod BuildPoseReplay.Run -logFile "$lab/Logs/build-replay.log" | Out-Null
+& "$lab/Results/PoseReplay/PoseReplay.exe" -force-d3d11 -screen-fullscreen 0 -logFile "$lab/Logs/replay.log" | Out-Null
+```
+
+For a physical Android device, configure Android Build Support with SDK,
+NDK and OpenJDK in Unity, select the intended graphics API in the test
+project and build with `-buildTarget Android` instead. This is a standalone
+ARM64 IL2CPP development probe, not a VRChat world or an XR frame test.
+Install the resulting APK only on a test device authorized for debugging.
+
+```powershell
+adb devices -l
+adb -s $serial install -r "$lab/Results/PoseReplay/PoseReplay.apk"
+adb -s $serial logcat -v threadtime -s Unity
+```
+
+Start the app from a second terminal with
+`adb -s $serial shell monkey -p com.kibalab.andc.replay -c android.intent.category.LAUNCHER 1`.
+Check the current run's device, GPU and API in the log, both fixture
+summaries, then `ANDC REPLAY PASS`. A missing or different backend is not
+a pass for the intended API. Every frame compares all 256 x 51 rotations
+to the CPU fixture with a strict component error below 1e-5.
+
+After 16 warmups per fixture, the probe reports median / p95 microseconds
+across 64 frames. `gpuUs` uses valid GPU samples only; insufficient samples
+are reported as unavailable. `readbackRoundTripUs` includes a blocking
+readback, CPU submission and GPU synchronization. Never substitute it for
+GPU time. On Windows D3D11 (2022.3.22f1, RTX 4090) the maximum component
+deltas were 2.086e-7 and 1.788e-7 respectively. The Unity GPU recorder
+returned no usable samples; the separate D3D11 timestamp test above is the
+GPU timing reference. Windows D3D11 reproduced both deltas on 2022.3.39f1.
+Forcing Vulkan on this Windows host exited during graphics initialization
+on both editor versions before the replay started. The Android shader
+replay pass compiled for Vulkan and ES 3. The APK build stopped at SDK
+discovery and no headset was attached. No device runtime result is claimed.
+
+### Additional generalization check
+
+Run `Fixture.Generalization` in the validation project with the three generated
+models below, the original 51-joint rig and an independent Humanoid animation
+at `Assets/Fixtures/Generalization.anim`. The clip is not included. This writes
+`Results/generalization.csv` and `Results/generalization-bones.csv`. Do not
+replace an evaluation clip with training data. Run all three models against
+the same joint order, animation and rate. Hips are synthetic.
+
+Unity 2022.3.22f1 Editor, D3D11, a separate local dance animation at 30 Hz
+(6,179 poses). The export samples before the clip end. Neither this motion
+nor its retargeted rotations were used for fitting these weights. This is
+one additional sequence, not a general claim about live performers.
+
+| Model / preset | Mean / p99 / max B | Mean / max angle (degrees) | Mean hand/foot error (mm) | Median encode / decode us |
+| --- | --- | --- | ---: | --- |
+| Linear128 Adaptive .25 | 146.34 / 159 / 181 | .08049 / .24974 | 1.387 | 60.9 / 19.7 |
+| Extended128 Adaptive .25 | 141.31 / 158 / 166 | .08534 / .24975 | 1.414 | 63.3 / 20.2 |
+| Calibrated128 Adaptive .25 | 161.37 / 208 / 228 | .07046 / .24974 | .886 | 62.3 / 20.1 |
+| Linear128 Standard .20 | 177.95 / 218 / 247 | .07231 / .19975 | 1.085 | 65.3 / 21.3 |
+| Extended128 Standard .20 | 158.17 / 212 / 237 | .07663 / .19975 | 1.202 | 61.9 / 20.3 |
+| Calibrated128 Standard .20 | 188.53 / 235 / 252 | .06410 / .19975 | .933 | 67.0 / 21.8 |
+| Calibrated128 Adaptive .20 | 168.91 / 215 / 231 | .05982 / .19975 | .811 | 63.6 / 20.5 |
+
+All 12 combinations of the two searches and limits passed the angle checks and
+allocated zero managed bytes in the timed loop. Calibrated128 improved endpoint
+accuracy, but increased the packet tail. Standard did not consistently beat
+Adaptive. Do not assume 160 B is a guaranteed capacity or use the earlier
+calibration ranking to choose a model for a different production.
+
+### Training sets
+
 The first calibration run used the same 6,770 poses as Linear128. Although
 the 820-frame development clip improved in Standard, the Adaptive 0.25
 mean packet on the three original evaluation sets increased from 123.845

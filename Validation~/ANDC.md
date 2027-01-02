@@ -11,6 +11,30 @@ and build artifacts are not in Git.
 
 ## Measurements
 
+### Optional Compact/2 numeric corrections
+
+`VerifyVectors.Corrections` in Unity 2022.3.22f1 Windows Editor, D3D11. Use the
+same Lights.andc and 1,200 updates per row and mode. Add alternating ±.008,
+clamped to [0,1], at indices (13 * frame + 37 * k) modulo 128. These are
+synthetic changes, not a recording. Mean packet bytes include ANDC framing.
+
+| Changed channels | Original B | Quantized B | Mean absolute error before / after | Encode us before / after | Decode us before / after |
+| ---: | ---: | ---: | --- | --- | --- |
+| 0 | 29.64 | 27.47 | .000108 / .000103 | 6.71 / 6.09 | 4.09 / 3.77 |
+| 1 | 35.44 | 29.47 | .000180 / .000183 | 6.74 / 6.60 | 4.14 / 4.06 |
+| 4 | 52.85 | 35.48 | .000327 / .000352 | 6.69 / 6.84 | 4.06 / 4.11 |
+| 12 | 99.34 | 51.40 | .000429 / .000513 | 7.36 / 7.87 | 4.62 / 4.63 |
+| 24 | 141.00 | 75.15 | .000982 / .000531 | 12.90 / 7.97 | 3.47 / 4.56 |
+
+Peak size stayed at 141 B. No .002 bound failures, including sampled GPU
+outputs; worst sampled CPU/GPU difference 1.192e-7. The first 20 calls
+are excluded from CPU timing and allocation checks. Peak size, CPU time and
+mean accuracy need separate evaluation. Additional fixtures check 128, 256,
+257 and 1,024 components, exact and insufficient budgets, out-of-range
+fallback, and malformed records with valid checksums on both readers.
+
+### Standard packet fixtures
+
 | Unity Player workload | Source B | Packet B | Saved | Encode / decode (microseconds) |
 | --- | ---: | ---: | ---: | ---: |
 | 32 scalar flags + 16 bounded levels | 96 | 42 | 56.25% | 1.00 / 0.73 |
@@ -284,3 +308,137 @@ rotations. From an x64 MSVC developer shell with the Windows SDK:
 cl.exe /EHsc /O2 /std:c++17 /FoValidation~/Results/GpuCost.obj /FeValidation~/Results/GpuCost.exe Validation~/GpuCost.cpp d3d11.lib dxgi.lib d3dcompiler.lib
 & './Validation~/Results/GpuCost.exe' 'Packages/com.kibalab.andc/Shaders/ANDCData.cginc' 'Validation~/Results/Adaptive128.gpu' 'Validation~/Results/Linear128.gpu'
 ```
+
+## Recording validation
+
+Use separate, authorized training and evaluation takes. Export headerless CSV rows
+in identical channel order, one frame per row, normalized to [0, 1]. For percentage
+weights divide by 100 before training and probing. Do not include timestamps.
+Do not use evaluation takes to adjust the predictor. The .002 bound corresponds
+to 0.2 percentage points. Keep recordings, logs and models outside version control.
+
+From the repository root, using the validation project:
+
+```powershell
+$lab = (Resolve-Path 'Validation~').Path
+$train = 'Packages/com.kibalab.andc/Tools~/train_vectors.py'
+python -B $train "$lab/Results/take-train.csv" "$lab/Assets/Generated/Take.andc" --test "$lab/Results/take-test.csv" --bytes 12 --tolerance .002
+& $unity -batchmode -quit -force-d3d11 -projectPath $lab -executeMethod RecordingProbe.Run -andcRecording Results/take-test.csv Assets/Generated/Take.andc -logFile "$lab/Logs/take.log" | Out-Null
+```
+
+The probe decodes every packet in native Unity and fails on a missing frame or
+out-of-bound component. It compares a standard model-free stream with Compact/2,
+including all ANDC overhead. The latter saves 12 B of framing in addition to any
+model gains. These are not TSMP network sizes or GPU timings.
+
+**Synthetic smoke test only.** Run `python -B Validation~/controls.py` and repeat
+the commands for `lights` and `shapes` instead of `take`. Both have 4,000 training
+and 1,200 subsequent test frames from the same smooth generator. These tests do
+not contain real show data or the outliers injected in the lighting stress test.
+
+| Channels | Model-free mean / max B | Compact mean / max B | Compact max error |
+| --- | --- | --- | --- |
+| 128 lights | 153 / 153 | 25 / 25 | .0009941 |
+| 64 shape controls | 84.53 / 89 | 25 / 25 | .0013523 |
+
+Neither predictor needed a correction on these particular test sequences.
+Keep the packed fallback budget even if a rehearsal produced no corrections.
+
+### Noncommercial performance trace study
+
+These are research measurements, not distributed models. Both source datasets
+are [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+Do not ship the inputs or fitted weights with the package. Only numeric
+controls were used. No sound, images, transcripts or video are needed.
+
+- [MusiLux](https://huggingface.co/datasets/JoeyyyD/MusiLux/tree/2af8598417fa447bfd273d3d1791469241b9b36c),
+  Deng et al., [AuraLuxMuse](https://doi.org/10.1145/3829340.3842259), 2026.
+  Place the `cue_aligned` JSON files named by `performance_traces.py` in
+  the input directory. Split by show, not by cue. Sort timed events, track
+  explicit dimmer and RGB percentages divided by 100, and invalidate
+  Release/DefaultLink values. Group complete fixture IDs in consecutive
+  groups of 32, skipping incomplete and unchanged states. These are cue
+  snapshots, **not** a reconstruction of fades, effects or live DMX.
+- [SuSuInterActs](https://huggingface.co/datasets/Chuhaojin/SuSuInterActs/tree/9aaaf212d05c5867c2bb08290f40bf523e1aa4b3),
+  Jin et al., *SentiAvatar: Towards Expressive and Interactive Digital Humans*,
+  2026. Use only the 51-channel ARKit arrays in
+  `arkit_data/fbx_to_json_data_susu_retarget_maya`. Keep the first 128 files
+  from 20250826 and the first 48 from 20250805 in ZIP member order, in
+  directories named for those dates. This is dialogue capture, not dance.
+
+The converter removes any evaluation row identical to a training row at
+float32 precision. It removed 21 lighting states and no face frames.
+Run from the repository root with local, authorized data in `$inputs`.
+
+```powershell
+python -B Validation~/performance_traces.py $inputs lighting
+python -B Validation~/performance_traces.py $inputs facial
+foreach ($name in 'musilux', 'susu') {
+    $model = "Assets/Generated/ResearchOnly-${name}12.andc"
+    python -B $train "$lab/Results/$name-train.csv" "$lab/$model" --test "$lab/Results/$name-test.csv" --bytes 12 --tolerance .002
+    & $unity -batchmode -quit -force-d3d11 -projectPath $lab -executeMethod RecordingProbe.Run -andcRecording "Results/$name-test.csv" $model -andcRecordingGpu -logFile "$lab/Logs/real-$name.log" | Out-Null
+}
+```
+
+Unity 2022.3.22f1, D3D11. Mean / peak ANDC bytes at .002 absolute error.
+
+| Input | Train / test rows | Standard, no model | Compact/2 | Compact/2 + Q8 |
+| --- | ---: | ---: | ---: | ---: |
+| 128 lighting controls | 526 / 375 | 99.27 / 153 | 141 / 141 | 141 / 141 |
+| 51 facial controls | 18,062 / 5,459 | 76 / 76 | 64 / 64 | 64 / 64 |
+
+The default 12 B predictor never beat packing on these held-out inputs.
+Compact/2 used its packed fallback for every row. The 12 B gain on face
+frames came entirely from framing, not inference. Standard compression
+was smaller on average for these cues. Every Compact result matched CPU
+on GPU, with at most .0019608 deviation from input. The five evaluation
+shows are unevenly represented; this is not a production compression guarantee.
+
+### Channel selection on independent traces
+
+The initial study motivated an experimental linear ANDV encoder for repeated
+controls. It starts from each channel's most frequent 8-bit value. Each
+iteration picks a source channel that most reduces the expected number of
+corrections across all outputs, choosing either a constant or a copy of a
+selected channel for each output. It minimizes estimated latent plus Q8
+correction bytes across groups of four, sampling at most 4,096 training
+rows. It does not minimize MSE. The 255/256 gain centers the input on a
+power-of-two quantizer step; the runtime still checks the error bound.
+This is a validation tool, not a change to the default neural trainer.
+
+Use the same training rows. For confirmation add four **new** shows
+(`yancheng`, `wenzhou`, `show3`, `shenglong`) and the first 64 ARKit takes
+from 20250814 in ZIP order. Exclude exact matches to both earlier splits:
+37 lighting states and zero facial frames. These are the same two
+noncommercial studies cited above. Do not distribute their fitted weights.
+
+```powershell
+python -B Validation~/performance_traces.py $inputs lighting --confirm
+python -B Validation~/performance_traces.py $inputs facial --confirm
+foreach ($name in 'musilux', 'susu') {
+    foreach ($budget in 12, 36) {
+        $model = "Assets/Generated/ResearchOnly-${name}ch$budget.andc"
+        python -B Validation~/fit_channels.py "$lab/Results/$name-train.csv" "$lab/$model" --bytes $budget
+        & $unity -batchmode -quit -force-d3d11 -projectPath $lab -executeMethod RecordingProbe.Run -andcRecording "Results/$name-confirm.csv" $model -andcRecordingGpu -logFile "$lab/Logs/confirm-$name-$budget.log" | Out-Null
+    }
+}
+```
+
+Also run the same confirmation split with the original 12 B model.
+All figures include ANDC overhead only. Compact/2 with Q8 corrections;
+the last two columns use maximum latent budgets, **not** packet limits.
+
+| Input | Standard, no model (mean B) | Original 12 B predictor (mean B) | Selected, 12 B (mean / p99 / peak B) | Selected, 36 B (mean / p99 / peak B) |
+| --- | ---: | ---: | ---: | ---: |
+| Lighting, 520 states | 80.20 | 141 | 53.94 / 137 / 141 | 49.72 / 105 / 127 |
+| Face, 7,802 frames | 76 | 64 | 62.03 / 64 / 64 | 58.40 / 64 / 64 |
+
+At 12 B both models selected eight inputs. At 36 B lighting used 16 inputs
+(20 latent bytes) and face used 32 (36 bytes). Prediction was used on
+520/520 and 7,006/7,802 rows respectively at the larger budget; the rest
+fell back to packing. With float corrections instead, the corresponding
+means were 75.40 and 63.33 B. All Compact results were read back on D3D11:
+worst input error .0019999, worst CPU/GPU component difference 7.451e-8.
+These inputs reward repeated values. Budget 141 and 64 B respectively
+for fallback on arbitrary normalized inputs, not the observed means.
+Fitting on these sources does not grant commercial permission.

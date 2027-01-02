@@ -4,14 +4,18 @@ The schema fixes the meaning of each slot. The encoder chooses the representatio
 
 ## Standard packets {#standard}
 
-```text
-ANDCSchema + optional weights            ANDCSchema + optional weights
-              |                                       |
-ANDCFrame -> ANDCStream.TryEncode -> packet -> ANDCStream.TryDecode
-                 |                                     |
-             size limit                         scratch -> ANDCFrame
-                                                       or reject
+```mermaid
+flowchart TD
+    Source["ANDCFrame"] --> Encode{"TryEncode"}
+    Limit["Budget"] --> Encode
+    Encode -->|false| Skip["Skip"]
+    Encode -->|true| Packet["Packet"]
+    Packet --> Decode{"TryDecode"}
+    Decode -->|true| Replace["Replace"]
+    Decode -->|false| Keep["Keep last"]
 ```
+
+Both streams use the same `ANDCSchema` definition and any weights it references. `ANDCStream.TryEncode` must fit the byte budget. Only a successful `ANDCStream.TryDecode` replaces the destination `ANDCFrame`.
 
 1. **Collect.** A frame holds raw values and a presence bit for each field. Changing the source array after a setter returns does not change the frame.
 2. **Plan.** Fixed fields share a layout. For each variable field the encoder looks for an exact representation, such as one repeated value. It compares eligible predictions including their correction bytes with exact and packed sizes. It can still choose packing or an exact block without using a model. See [decision order](compression.md#how-a-standard-block-is-chosen).

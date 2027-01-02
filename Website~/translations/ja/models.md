@@ -4,12 +4,12 @@
 
 ## 予測の流れ {#prediction}
 
-```text
-x -> encoder([1, x]) -> quantize -> latent bytes
-                                       |
-                                     unpack -> z
-                                       |
-              prediction <- decoder([1, z, z*z])
+```mermaid
+flowchart TD
+    Encode["エンコーダー [1, x]"] --> Quantize["量子化"]
+    Quantize -->|潜在ベクトルのバイト列| Unpack["潜在ベクトル z を復元"]
+    Unpack --> Decode["デコーダー [1, z, z*z]"]
+    Decode --> Prediction["予測値"]
 ```
 
 1. 数値は学習時の順序で入力します。回転は関節ごとの基準に対する相対回転 `(v,w)` のうち `w >= 0` の表現を選び、`4v / (1+w)` に変換します。1 関節につき特徴量は 3 個です。基準から 180° 付近では不連続になることがあります。
@@ -20,14 +20,73 @@ x -> encoder([1, x]) -> quantize -> latent bytes
 
 リトルエンディアンでマジックは ASCII 4 バイトです。J は Hips を除く対応関節数、N は特徴数、K は潜在次元です。回転は xyzw 順の Float32 4 個です。
 
-```text
-ANDP  J:u32  boneId:u8[J]  (localRotation:quat[J])*
-ANDV  N:u32  K:u32  rotations:u32  width:u8[K/4]  [reference:quat[N/3]]  matrices
-AND1  J:u32  K:u32  boneId:u8[J]  reference:quat[J]  matrices
-AND2  J:u32  K:u32  boneId:u8[J]  maxCorrections:u8  width:u8[K/4]  reference:quat[J]  matrices
+表の行はファイル内の格納順です。`u8` と `u32` はそれぞれ 1 バイトと 4 バイトの符号なし整数で、`quat` は 16 バイトです。
+
+### ANDP {#andp}
+
+モデルではなく学習用の収録データです。ヘッダーとボーン ID は冒頭に一度だけ格納します。以降はフレームごとに同じボーン順で `localRotation` 配列が一つずつ続きます。
+
+| フィールド | 型（サイズ） |
+| --- | --- |
+| マジック | `ANDP` (4 B) |
+| `J` | `u32` (4 B) |
+| `boneId` | `u8[J]` (J B) |
+| `localRotation` | `quat[J]` (16 × J B) |
+
+### ANDV {#andv}
+
+数値モデル（`rotations = 0`）では `width` の直後に行列を格納します。回転モデル（`rotations = 1`）ではその間に特徴量 3 個につき基準回転を一つ格納します。
+
+| フィールド | 型 |
+| --- | --- |
+| マジック | `ANDV` |
+| `N` | `u32` |
+| `K` | `u32` |
+| `rotations` | `u32` |
+| `width` | `u8[K/4]` |
+| `reference` | `quat[N/3]` （回転のみ） |
+| [行列](#matrices) | `Float32` |
+
+### AND1 / AND2 {#and1-and2}
+
+列見出しは各ファイルの先頭 4 バイトです。どちらも `N = 3J` です。補正数の上限とビット幅は AND2 のみが持ちます。ハイフンはそのフィールドにバイトを割り当てないことを表します。
+
+| AND1 | AND2 |
+| --- | --- |
+| `J` (u32) | `J` (u32) |
+| `K` (u32) | `K` (u32) |
+| `boneId` (u8[J]) | `boneId` (u8[J]) |
+| - | `maxCorrections` (u8) |
+| - | `width` (u8[K/4]) |
+| `reference` (quat[J]) | `reference` (quat[J]) |
+| [行列](#matrices) | [行列](#matrices) |
+
+### 行列 {#matrices}
+
+ANDV、AND1、AND2 はエンコーダー行列、デコーダー行列の順に格納します。どちらも行優先の Float32 で各行の先頭がバイアスです。行列は事前に共有するモデルデータで、[パケット](packets.md)には含みません。
+
+| 行列 | 行数 × 列数 |
+| --- | --- |
+| エンコーダー | K × (N + 1) |
+| デコーダー | N × (2K + 1) |
+
+## モデルの自動選択 {#model-selection}
+
+単一の Compact/2 スキーマに `WithAlternatives` で形状と意味の一致する別のモデルを 1〜3 個追加します。チャンネルと関節の順序は自分で確認してください。両端にすべての候補が必要です。GPU レイアウトを再生成し、対応するシェーダーインクルードを使用してください。
+
+```csharp
+var schema = ANDCSchema.BoundedPose(primary.VectorModel, .25f)
+    .WithAlternatives(second.VectorModel, third.VectorModel);
+var tx = new ANDCStream(schema) { SelectionInterval = 30 };
+var rx = new ANDCStream(schema);
+var input = new ANDCFrame(schema);
+var output = new ANDCFrame(schema);
+var layout = ANDCShaderLayout.Create(schema);
 ```
 
-`ANDP` はモデルではなく学習データです。`ANDV` の基準回転は `rotations = 1` の場合だけあります。ポーズモデルでは `N = 3J` です。行列は行優先の Float32 で各行の先頭がバイアスです。エンコーダー `K × (N+1)`、デコーダー `N × (2K+1)` の順です。行列は[フレーム](packets.md)に含めません。
+既定の間隔 1 では、上限内の符号化結果から最小のものを選びます。同じサイズなら先頭を優先します。間隔を延ばすと選択結果を再利用し、収まらなければすぐに再選択します。CPU 負荷は減りますが、最大サイズは増える場合があります。実際の上限は `TryEncode` に渡してください。全候補の `QuantizeCorrections` の初期値は先頭モデルの設定です。
+
+`LastCandidate` は成功時のローカルな 0 始まりの番号です。`schema.Candidate(i).Fingerprint` は候補の識別値、`schema.Fingerprint` は先頭モデルの識別値です。受信側は識別値で判別するため順序が異なっても問題なく、追加バイトや前のパケットは不要です。単一モデルの受信側は別のモデルのパケットを読めません。
 
 ## Unity API {#unity}
 

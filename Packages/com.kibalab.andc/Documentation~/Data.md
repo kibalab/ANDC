@@ -120,6 +120,24 @@ mode is tried only when smaller than the current candidate. Large prediction
 errors are corrected individually or the entire block falls back. Tolerance
 in the profile, not the training command, controls the encoder.
 
+## Multiple predictors {#model-selection}
+
+Use `WithAlternatives` on a single Compact/2 schema. Add one to three different predictors of the same shape and meaning. Verify channel and joint order yourself. Both endpoints need all candidates. Recreate GPU layouts and use the matching shader include.
+
+```csharp
+var schema = ANDCSchema.BoundedPose(primary.VectorModel, .25f)
+    .WithAlternatives(second.VectorModel, third.VectorModel);
+var tx = new ANDCStream(schema) { SelectionInterval = 30 };
+var rx = new ANDCStream(schema);
+var input = new ANDCFrame(schema);
+var output = new ANDCFrame(schema);
+var layout = ANDCShaderLayout.Create(schema);
+```
+
+The default interval of 1 chooses the smallest successful encoding within the byte budget. Ties favor the first candidate. With a longer interval the sender reuses the winner, immediately searching again if it does not fit. This can save CPU but raise the peak size. Set the actual limit in `TryEncode`, not just the interval. The primary model determines the initial `QuantizeCorrections` setting for all candidates.
+
+`LastCandidate` is the zero-based local index after success. `schema.Candidate(i).Fingerprint` identifies the packet; `schema.Fingerprint` identifies the primary. No selector byte or previous packet is required. The receiver dispatches by fingerprint even if its list order differs. A single-model receiver cannot decode a different predictor.
+
 ## Compact layout
 
 Use **Compact Layout** on Cpu or Gpu when every frame has the same fields
@@ -175,7 +193,7 @@ lower quantization-error alternative per group. It reconstructs both candidate
 poses after corrections and only switches if the sum and peak of joint
 angular errors and the slot count do not increase. This costs extra
 sender CPU time and does not bound hand or foot position. See the
-[full-pose comparison](https://github.com/kibalab/ANDC/blob/v0.2.1/Validation~/ANDC.md#full-pose-comparison).
+[full-pose comparison](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#full-pose-comparison).
 
 ## Linear rotation models
 
@@ -194,7 +212,7 @@ python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Linear128.andc 
    changes with the weights. A previously exported layout for an unchanged
    model remains readable; re-export to enable the linear shader shortcut.
 3. Check angular error and hand/foot positions on other clips. Compare the
-   [measured costs](https://github.com/kibalab/ANDC/blob/v0.2.1/Validation~/ANDC.md#linear-motion) with your
+   [measured costs](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#linear-motion) with your
    actual budget. Compact/1 limits correction count, not angular error.
    Choose [Bounded Compact](#bounded-compact) to check each joint instead.
 
@@ -375,7 +393,7 @@ zero, the destination is unchanged and the caller must not send stale data.
 On the component, zero **Packet Limit** means use the supplied buffer length.
 Check **Rejected Frames**. A 51-joint preset may require 857 bytes for
 an entire raw frame, not 128. Ordinary timestamps and routing are external.
-In the [budget study](https://github.com/kibalab/ANDC/blob/v0.2.1/Validation~/Hybrid.md#hard-packet-limits),
+In the [budget study](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/Hybrid.md#hard-packet-limits),
 FitBudget with Linear128 accepted 4,740 of 5,920 holdout frames at 128 B
 and .25 degrees. Allocate MaxPacketSize for uninterrupted output, including
 the transport's separate overhead. Do not pad the transmitted array.
@@ -436,10 +454,29 @@ Little endian, low bits first, no inter-frame state. Schema domain
 For the .25 degree pose preset F = 19 (Hips xyz at 9..20 and rotation at
 21..27). Control 16 selects packed values, 20 raw array, 24 raw fixed
 fields plus raw array (booleans remain one bit). In the last case F uses
-raw widths. Otherwise bit 7 selects absolute joints, bit 4 is zero, bits 6..5 are profile,
+raw widths. For predicted rotations bit 7 selects absolute joints, bit 4 is zero, bits 6..5 are profile,
 bit 3 selects mask, bit 2 narrow correction, bits 1..0 scale savings S.
 Numeric neural arrays use control 0 and standard neural data followed by
 sorted uint16 index + float32 replacement pairs until CRC.
+
+An optional numeric Compact/2 extension uses control 28 (0x1C). Upgrade CPU
+readers and GPU shaders before enabling Quantize Corrections on a numeric ANDV
+importer or assigning `stream.QuantizeCorrections = true`. The option affects
+encoding only, is off by default and does not change the fingerprint. Legacy
+readers reject this control. The latent is unchanged. From the latent end to
+the CRC, read one or more records of:
+
+| Number of scalar components N | Record |
+| --- | --- |
+| 1..256 | uint8 index, uint8 value |
+| 257..1024 | little-endian uint16 index, uint8 value |
+
+Only use this on a non-rotation model with packed width at most 8 bits.
+The index addresses a flattened component in [0,N) and must strictly increase.
+Decode the absolute replacement as `minimum + value * ((maximum - minimum) / 255)`.
+The encoder checks every replacement against the original tolerance, retaining
+the old representation if any component fails. The latent and records must
+fit within the packed array size. Partial records are invalid.
 
 Rotation profiles 0..3 are Standard, Compact, Lean, Fine. Standard uses
 the original 4-byte-aligned latent size. Compact reduces the last eight

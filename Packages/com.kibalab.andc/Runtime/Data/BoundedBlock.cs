@@ -9,6 +9,7 @@ namespace K13A.ANDC
         internal const byte Packed = 16;
         internal const byte Raw = 20;
         internal const byte RawFrame = 24;
+        internal const byte Quantized = 28;
 
         private readonly Layout _layout;
         private readonly VectorPredictor _predictor;
@@ -17,6 +18,7 @@ namespace K13A.ANDC
         private readonly int _packedBytes;
         private readonly int _latentBytes;
         private readonly bool _rotation;
+        private readonly byte[] _corrections;
 
         private readonly LatentLayout[] _profiles;
         private readonly byte[] _candidate;
@@ -31,7 +33,11 @@ namespace K13A.ANDC
             _packedBytes = (layout.ScalarBits(Wire.MaxPrecision) * layout.Field.capacity + 7) / 8;
             _latentBytes = layout.Field.model.LatentBytes;
             _rotation = layout.Scalar == FieldType.Quaternion;
-            if (!_rotation) return;
+            if (!_rotation)
+            {
+                if (layout.Bits <= 8) _corrections = new byte[_packedBytes];
+                return;
+            }
             _input = new float[layout.Field.model.LatentSize];
             _candidate = new byte[layout.Size];
             _preview = new byte[layout.Size];
@@ -63,13 +69,17 @@ namespace K13A.ANDC
             return true;
         }
 
-        internal int Encode(byte[] data, byte[] packet, int offset, int budget, PoseSearch search)
+        internal int Encode(byte[] data, byte[] packet, int offset, int budget, PoseSearch search, bool quantize)
         {
             packet[8] = 0;
             int predictedBytes = 0;
             if (_rotation) predictedBytes = EncodePose(data, packet, offset, budget, search);
             else if (_latentBytes <= _layout.Size)
+            {
                 predictedBytes = _predictor.Encode(data, _layout.Offset, packet, offset, _layout.Size);
+                if (quantize && _corrections != null && predictedBytes > _latentBytes)
+                    predictedBytes = ReduceCorrections(packet, offset, predictedBytes);
+            }
             if (predictedBytes > 0 && predictedBytes <= _packedBytes) return predictedBytes;
             if (_packedBytes > budget && _layout.Size > budget) return 0;
             if (!Valid(_layout, data)) return 0;
@@ -86,6 +96,46 @@ namespace K13A.ANDC
                 return _predictor.Encode(data, _layout.Offset, packet, offset, _layout.Size);
             }
             return WriteRaw(data, packet, offset, false) ? _layout.Size : 0;
+        }
+
+        private int ReduceCorrections(byte[] packet, int offset, int length)
+        {
+            int indexBits = _layout.Size <= 256 * sizeof(float) ? 8 : 16;
+            int count = (length - _latentBytes) / VectorPredictor.NumericRecordBytes;
+            int bytes = count * (indexBits / 8 + 1);
+            if (_latentBytes + bytes > _packedBytes) return length;
+            int bit = 0;
+            for (int i = offset + _latentBytes; i < offset + length; i += VectorPredictor.NumericRecordBytes)
+            {
+                Wire.Pack(_corrections, ref bit, (uint)Wire.U16(packet, i), indexBits);
+                if (!Quantization.Encode(_layout, 8, packet, i + 2, 4, _corrections, ref bit))
+                    return length;
+            }
+            Buffer.BlockCopy(_corrections, 0, packet, offset + _latentBytes, bytes);
+            packet[8] = Quantized;
+            return _latentBytes + bytes;
+        }
+
+        private bool DecodeCorrections(byte[] packet, int offset, int end, byte[] data)
+        {
+            int count = _layout.Size / sizeof(float);
+            int indexBits = count <= 256 ? 8 : 16;
+            int record = indexBits / 8 + 1;
+            int tail = end - offset - _latentBytes;
+            if (_corrections == null || tail <= 0 || tail % record != 0 ||
+                tail / record > count || end - offset > _packedBytes ||
+                !_predictor.Decode(packet, offset, offset + _latentBytes, data, _layout.Offset)) return false;
+            int bit = (offset + _latentBytes) * 8;
+            int previous = -1;
+            while (bit < end * 8)
+            {
+                int index = (int)Wire.Unpack(packet, ref bit, indexBits);
+                if (index <= previous || index >= count ||
+                    !Quantization.Decode(_layout, 8, packet, ref bit, data, _layout.Offset + index * 4, 4))
+                    return false;
+                previous = index;
+            }
+            return Valid(_layout, data);
         }
 
         private PoseSearch Select(int budget)
@@ -169,8 +219,11 @@ namespace K13A.ANDC
                     _layout.Bits, packet, ref bit, data, _layout.Offset, _layout.Size) && Valid(_layout, data);
             }
             if (!_rotation)
+            {
+                if (control == Quantized) return DecodeCorrections(packet, offset, end, data);
                 return control == 0 && _predictor.Decode(packet, offset, end, data, _layout.Offset)
                     && Valid(_layout, data);
+            }
             if ((control & 0x10) != 0) return false;
             var profile = _profiles[(control >> 5) & 3];
             int start = offset + profile.Size - (control & 3);

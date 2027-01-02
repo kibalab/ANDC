@@ -11,6 +11,7 @@ namespace K13A.ANDC
         [SerializeField, HideInInspector] private Quaternion[] reference;
         [SerializeField, HideInInspector] private float[] encoder;
         [SerializeField, HideInInspector] private float[] decoder;
+        [field: SerializeField, HideInInspector] public bool QuantizeCorrections { get; internal set; }
         private DenseLayer _encodeLayer;
         private DenseLayer _decodeLayer;
         private bool? _linear;

@@ -57,10 +57,11 @@ public static class CostProbe
         }
     }
 
-    private static void Measure(ANDCModel model, ReadOnlySpan<Quaternion> poses, string results, string variant = "")
+    public static void Measure(ANDCModel model, ReadOnlySpan<Quaternion> poses, string results, string variant = "",
+        ANDCSchema selection = null)
     {
-        var schema = variant.Length == 0 ? ANDCSchema.CompactPose(model.VectorModel, model.MaxCorrections)
-            : ANDCSchema.BoundedPose(model.VectorModel);
+        var schema = selection ?? (variant.Length == 0 ? ANDCSchema.CompactPose(model.VectorModel, model.MaxCorrections)
+            : ANDCSchema.BoundedPose(model.VectorModel));
         var codec = new ANDCStream(schema);
         var legacy = new ANDCCodec(model);
         var frame = new ANDCFrame(schema);
@@ -83,7 +84,8 @@ public static class CostProbe
         writer.Write(Rows);
         writer.Write(bytes.Length);
         writer.Write(request.GetData<byte>().ToArray());
-        UnityEngine.Object.Destroy(layout);
+        if (Application.isPlaying) UnityEngine.Object.Destroy(layout);
+        else UnityEngine.Object.DestroyImmediate(layout);
         for (int i = -64; i < SampleCount; i++)
         {
             int index = Math.Max(0, i) * (poses.Length / input.Length) / SampleCount;

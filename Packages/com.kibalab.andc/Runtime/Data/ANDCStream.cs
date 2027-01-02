@@ -12,7 +12,12 @@ namespace K13A.ANDC
         private readonly BlockCodec _blocks;
         private readonly VectorPredictor _compactVector;
         private readonly BoundedBlock _bounded;
+        private readonly ANDCStream[] _alternatives;
+        private int _preferred, _remaining;
+        public int SelectionInterval { get; set; } = 1;
+        public int LastCandidate { get; private set; } = -1;
         public PoseSearch Search { get; set; } = PoseSearch.Adaptive;
+        public bool QuantizeCorrections { get; set; }
 
         public ANDCStream(ANDCSchema schema)
         {
@@ -23,7 +28,17 @@ namespace K13A.ANDC
             {
                 Wire.Put32(_packet, 0, (uint)schema.Fingerprint);
                 Wire.Put32(_packet, 4, (uint)(schema.Fingerprint >> 32));
-                if (schema.IsBoundedCompact) _bounded = new BoundedBlock(schema);
+                if (schema.IsBoundedCompact)
+                {
+                    _bounded = new BoundedBlock(schema);
+                    QuantizeCorrections = schema[schema.Count - 1].model.QuantizeCorrections;
+                    if (schema.CandidateCount > 1)
+                    {
+                        _alternatives = new ANDCStream[schema.CandidateCount - 1];
+                        for (int i = 0; i < _alternatives.Length; i++)
+                            _alternatives[i] = new ANDCStream(schema.Candidate(i + 1));
+                    }
+                }
                 else if (schema.Columns != 0)
                     _compactVector = new VectorPredictor(schema.Fields[schema.Count - 1], true, schema.MaxCorrections);
                 return;
@@ -44,7 +59,9 @@ namespace K13A.ANDC
             written = 0;
             if (source?.Schema != _schema || packet == null || offset < 0 || budget < _schema.MinPacketSize ||
                 offset > packet.Length - budget) return false;
-            int length = _schema.IsCompact ? EncodeCompact(source, budget) : Encode(source);
+            int selected = 0;
+            int length = _alternatives != null ? SelectCompact(source, budget, out selected) :
+                _schema.IsCompact ? EncodeCompact(source, budget) : Encode(source);
             if (length == 0) return false;
             if (length > budget)
             {
@@ -54,10 +71,44 @@ namespace K13A.ANDC
                 if (length == 0) return false;
             }
             if (!_schema.IsCompact) Wire.Put16(_packet, Wire.LengthOffset, length);
-            Wire.Put32(_packet, length - 4, Wire.Crc(_packet, 0, length - 4));
-            Buffer.BlockCopy(_packet, 0, packet, offset, length);
+            byte[] best = selected == 0 ? _packet : _alternatives[selected - 1]._packet;
+            Wire.Put32(best, length - 4, Wire.Crc(best, 0, length - 4));
+            Buffer.BlockCopy(best, 0, packet, offset, length);
+            LastCandidate = selected;
             written = length;
             return true;
+        }
+
+        private int SelectCompact(ANDCFrame source, int budget, out int selected)
+        {
+            int best = 0;
+            selected = 0;
+            bool reuse = _remaining > 0 && SelectionInterval > 1;
+            for (int step = reuse ? -1 : 0; step < _schema.CandidateCount; step++)
+            {
+                if (reuse && step == _preferred) continue;
+                int index = step < 0 ? _preferred : step;
+                int minimum = _schema.Candidate(index).MinPacketSize;
+                if (minimum > budget || best > 0 && minimum >= best) continue;
+                var stream = index == 0 ? this : _alternatives[index - 1];
+                stream.Search = Search;
+                stream.QuantizeCorrections = QuantizeCorrections;
+                int size = stream.EncodeCompact(source, budget);
+                if (size <= 0 || size > budget || best > 0 && size >= best) continue;
+                best = size;
+                selected = index;
+                if (step < 0)
+                {
+                    _remaining--;
+                    return size;
+                }
+            }
+            if (best > 0)
+            {
+                _preferred = selected;
+                _remaining = Math.Max(1, SelectionInterval) - 1;
+            }
+            return best;
         }
 
         private int EncodeCompact(ANDCFrame source, int budget)
@@ -73,7 +124,7 @@ namespace K13A.ANDC
             int cursor = _schema.CompactBody;
             if (_bounded != null)
             {
-                int bodySize = _bounded.Encode(source.Data, _packet, cursor, budget - cursor - 4, Search);
+                int bodySize = _bounded.Encode(source.Data, _packet, cursor, budget - cursor - 4, Search, QuantizeCorrections);
                 return bodySize == 0 ? 0 : cursor + bodySize + 4;
             }
             if (_compactVector == null) return cursor + 4;
@@ -258,8 +309,19 @@ namespace K13A.ANDC
                 return false;
             if (_schema.IsCompact)
             {
-                if (!DecodeCompact(packet, offset, length)) return false;
-                destination.SwapWith(_scratch);
+                int selected = 0;
+                var reader = this;
+                if (_alternatives != null)
+                {
+                    ulong id = Wire.U32(packet, offset) | ((ulong)Wire.U32(packet, offset + 4) << 32);
+                    while (selected < _schema.CandidateCount && _schema.Candidate(selected).Fingerprint != id)
+                        selected++;
+                    if (selected == _schema.CandidateCount || length < _schema.Candidate(selected).MinPacketSize) return false;
+                    if (selected > 0) reader = _alternatives[selected - 1];
+                }
+                if (!reader.DecodeCompact(packet, offset, length)) return false;
+                destination.SwapWith(reader._scratch);
+                LastCandidate = selected;
                 return true;
             }
             int end = offset + length - 4;
