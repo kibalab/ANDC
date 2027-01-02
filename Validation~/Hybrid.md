@@ -359,6 +359,52 @@ Publish Shader Channel and possible uninitialized values in Luma4Block
 and SampleBlockLuma. This checks shader compilation only, not an APK,
 on-device decoding, graphics driver compatibility or Quest performance.
 
+### Player replay on a device
+
+Run `ModelSelectionProbe.ExportGpu` on the desktop first. Use the same
+`Results/SingleLinear128.gpu` and `Results/SelectedLinear128.gpu` files
+on both platforms. These test inputs contain model and motion data; only
+build with fixtures you are entitled to use, and do not publish the player.
+Use a disposable copy of the validation project for a different Unity
+version. Reference the package under test, not a previously installed build.
+
+```powershell
+& $unity -batchmode -quit -buildTarget Win64 -projectPath $lab -executeMethod BuildPoseReplay.Run -logFile "$lab/Logs/build-replay.log" | Out-Null
+& "$lab/Results/PoseReplay/PoseReplay.exe" -force-d3d11 -screen-fullscreen 0 -logFile "$lab/Logs/replay.log" | Out-Null
+```
+
+For a physical Android device, configure Android Build Support with SDK,
+NDK and OpenJDK in Unity, select the intended graphics API in the test
+project and build with `-buildTarget Android` instead. This is a standalone
+ARM64 IL2CPP development probe, not a VRChat world or an XR frame test.
+Install the resulting APK only on a test device authorized for debugging.
+
+```powershell
+adb devices -l
+adb -s $serial install -r "$lab/Results/PoseReplay/PoseReplay.apk"
+adb -s $serial logcat -v threadtime -s Unity
+```
+
+Start the app from a second terminal with
+`adb -s $serial shell monkey -p com.kibalab.andc.replay -c android.intent.category.LAUNCHER 1`.
+Check the current run's device, GPU and API in the log, both fixture
+summaries, then `ANDC REPLAY PASS`. A missing or different backend is not
+a pass for the intended API. Every frame compares all 256 x 51 rotations
+to the CPU fixture with a strict component error below 1e-5.
+
+After 16 warmups per fixture, the probe reports median / p95 microseconds
+across 64 frames. `gpuUs` uses valid GPU samples only; insufficient samples
+are reported as unavailable. `readbackRoundTripUs` includes a blocking
+readback, CPU submission and GPU synchronization. Never substitute it for
+GPU time. On Windows D3D11 (2022.3.22f1, RTX 4090) the maximum component
+deltas were 2.086e-7 and 1.788e-7 respectively. The Unity GPU recorder
+returned no usable samples; the separate D3D11 timestamp test above is the
+GPU timing reference. Windows D3D11 reproduced both deltas on 2022.3.39f1.
+Forcing Vulkan on this Windows host exited during graphics initialization
+on both editor versions before the replay started. The Android shader
+replay pass compiled for Vulkan and ES 3. The APK build stopped at SDK
+discovery and no headset was attached. No device runtime result is claimed.
+
 ### Additional generalization check
 
 Run `Fixture.Generalization` in the validation project with the three generated
