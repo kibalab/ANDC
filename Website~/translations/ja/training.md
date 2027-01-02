@@ -1,12 +1,12 @@
 # データの準備とモデルの学習
 
-**バージョン:** [0.3.0](quickstart.md) にはニューラルベクトルとポーズの学習ツールが含まれます。以下のチャンネル選択と Profile Analyzer には[ソース c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff) が必要です。全例を試すにはこのソースを書き込み可能な新規フォルダーに展開し、`Packages/` が見えるルートで実行します。Unity のパッケージキャッシュでは実行しないでください。同名の CSV とモデルを上書きします。
+`.andc` ファイルがすでにあれば、再学習せずに[形式を確認して Unity に割り当てます](models.md#model-formats)。以下の `Levels.andc` と `Performer.andc` は付属アセットではなく、学習コマンドの出力です。
 
-別の Unity プロジェクトで **Add package from git URL** から以下のソース版をインストールします。0.3.0 と二重に入れないでください。
+## 学習フォルダーの準備 {#setup}
 
-```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
-```
+**ANDC 0.4.0：** `Levels.andc` と `Performer.andc` の作成には、Unity にインストール済みのパッケージをそのまま使えます。書き込み可能な作業フォルダーを新しく作り、[0.4.0 のパッケージ ZIP](https://github.com/kibalab/ANDC/releases/download/v0.4.0/com.kibalab.andc-0.4.0.zip) をその中の `Packages/com.kibalab.andc/` に展開します。`Packages/com.kibalab.andc/Tools~/` に `train.py` と `train_vectors.py` があることを確認し、`Packages/` が**見える作業フォルダー**でコマンドを実行します。Unity のパッケージキャッシュは使わないでください。例では同名のファイルを上書きします。
+
+Unity で **ANDC > Profile Analyzer** を使うには [ANDC 0.4.0](quickstart.md) をインストールします。同じバージョンの `Tools~/channels.py` が `--method channels` の学習を担当します。
 
 Python 3.10 の仮想環境を有効にし、CPU で検証したバージョンの NumPy と PyTorch をインストールします。
 
@@ -19,9 +19,11 @@ python -c "import numpy, torch; print(numpy.__version__, torch.__version__)"
 
 ## ベクトルブロックの学習 {#learn-a-vector-block}
 
+先に[学習フォルダーと Python 環境](#setup)を準備します。
+
 ヘッダーなしの CSV または 2 次元の数値 `.npy` を使います。1 行は 1 回の更新で、有限な値が 4～1,024 個必要です。二つの記録で列順と単位をそろえます。ニューラルモデルの学習には時間とともに変化する値が必要です。
 
-動作確認用にリポジトリのルートに `make_levels.py` を作ります。相関を明確にするため、1 行内で 8 個の制御値を 16 回繰り返します。性能評価には、この合成入力ではなく独立した二つの記録を使ってください。
+動作確認用に学習フォルダーに `make_levels.py` を作ります。相関を明確にするため、1 行内で 8 個の制御値を 16 回繰り返します。性能評価には、この合成入力ではなく独立した二つの記録を使ってください。
 
 ```python
 import numpy as np
@@ -44,6 +46,8 @@ python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Levels.andc -
 
 回転の学習には **1 行につき最低 2 個の回転**が必要です。4 列ずつ組にした 8～1,024 列のデータか、対応する関節が 2 個以上ある `.andcposes` ファイルを使います。回転 1 個では特徴量が 3 個しかなく、潜在ベクトルの最小幅 4 に届きません。1 関節なら学習せずに `Quaternion` フィールドを使ってください。
 
+フィールド設定には[インスペクターの Data Profile](models.md#connect-vector-model) と以下の C# コードの**どちらか一方**を使います。
+
 `Levels.andc` を `Assets` にコピーします。ヘッダーが `ANDV` なら `ANDCVectorModel` としてインポートされます。`using K13A.ANDC;` と `using UnityEngine;` を追加し、`MonoBehaviour` に `public ANDCVectorModel levelsModel;` を宣言します。GameObject に取り付け、インスペクターの **Levels Model** にアセットを割り当てます。次のコードは `Start()` 内に置きます。
 
 ```csharp
@@ -60,7 +64,7 @@ var schema = new ANDCSchema(DecoderTarget.Gpu, field);
 
 ## 反復チャンネルの学習 {#channel-selection}
 
-**ソース版のみ。** 上の `train.csv` と `holdout.csv` を使います。この線形予測器は各出力を選択した 1 チャンネルまたは頻出値で表します。照明キューの繰り返しで試し、連続フェードでは同じ評価データでニューラルモデルと比較します。
+上の `train.csv` と `holdout.csv` を使います。この線形予測器は各出力を選択した 1 チャンネルまたは頻出値で表します。照明キューの繰り返しで試し、連続フェードでは同じ評価データでニューラルモデルと比較します。
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv CueChannels.andc --method channels --test holdout.csv --bytes 36 --tolerance 0.002
@@ -91,9 +95,19 @@ var sender = new ANDCStream(compact) { QuantizeCorrections = true };
 
 Humanoid クリップや `.andcposes` ではリグと関節順が同じモデルを比較します。Hips の位置は (0,1,0)、回転は単位回転で固定され、実際のルート移動とレンダリング負荷は測りません。
 
+### 同梱のポーズモデルを比較する {#compare-pose-models}
+
+1. 再生を止めて **ANDC > Profile Analyzer** を開き、**Source** を **Humanoid Clips** にします。**Rig** に Humanoid Animator があるルート GameObject を割り当て、**Clips** に長さが 0 より大きい Humanoid クリップを一つ以上追加します。
+2. **Models (up to 4)** の要素数を 3 にし、[パッケージ](models.md#choose-model)の **Linear128**、**Extended128**、**Calibrated128** のメインアセットを割り当てます。**Max Degrees** を 0.25、**Packet limit (B)** を 0 にして **Analyze** を押します。
+3. 各モデルとグループの結果を開きます。**Rejected / violations** が `0 / 0` であることを確認し、**P95 / P99 / peak (B)** を比較します。Hips を固定してローカル回転を測るため、手足の位置誤差は表示されません。
+
+再生とは異なり、分析では Hips 以外の割り当て済みボーンを**すべて**書き出します。目と顎を除く 51 関節と完全に一致させてください。関節が多い場合は構成の合うテスト用リグを使うか、その構成で学習してください。**Dance64** にはベクトルのサブアセットがないため、この比較には使えません。
+
 ## ヒューマノイドポーズの学習 {#learn-a-humanoid-pose}
 
-**ANDC > Export Training Poses** で Humanoid の Animator と代表的なクリップを指定します。リポジトリのルートに `train.andcposes` を保存し、同じリグの別のクリップを `holdout.andcposes` に書き出します。`ANDP` の各行には Hips 以外の関節のローカル回転が決められた順序で入ります。Hips とルートモーションは学習対象ではありません。
+次の二つの収録ファイルは Python を実行する[学習フォルダー](#setup)にそろえてください。
+
+**ANDC > Export Training Poses** で Humanoid の Animator と代表的なクリップを指定します。`train.andcposes` を保存し、同じリグの別のクリップを `holdout.andcposes` に書き出します。`ANDP` の各行には Hips 以外の関節のローカル回転が決められた順序で入ります。Hips とルートモーションは学習対象ではありません。
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Performer.andc --test holdout.andcposes --packet-bytes 128 --corrections 1 --linear

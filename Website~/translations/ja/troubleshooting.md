@@ -18,6 +18,6 @@
 1. **`K13A.ANDC` が見つからない:** [インストール先](quickstart.md#install-the-package)を確認します。asmdef を使う場合は参照に `K13A.ANDC` を追加します。
 2. **`Check the byte budget and control count.`** Data Loopback はエラー時に自分自身を無効にします。制御値を 0～1 の 64 個、上限を 160 B に戻して再生し直します。[ブロックのサイズ](compression.md)を確認してから上限を下げます。
 3. **シェーダーだけ失敗:** C# と [Read Field シェーダー](shaders.md)に最初の例の等差列を格納した 93 B のパケットを渡して CRC を検査します。正常ならフィールド 1 のピクセル 63 が 1 か確認します。最初のピクセルは元の値が 0 です。
-4. **Profile Analyzer や `--method channels` がない:** [学習ガイド](training.md#channel-selection)で 0.3.0 とツールを含むソースの違いを確認します。
+4. **Profile Analyzer や `--method channels` がない:** Unity パッケージと[学習フォルダー](training.md#setup)がどちらも 0.4.0 以降か確認します。パッケージを更新しても別に展開した学習ツールは変わりません。
 
 [不具合報告](https://github.com/kibalab/ANDC/issues)には Unity バージョン、環境、対象、フィールド順と方針、モデル識別子、予算、実際の長さ、合成データによる最小再現例を添えます。非公開の収録データは含めないでください。

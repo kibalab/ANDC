@@ -18,6 +18,6 @@
 1. **`K13A.ANDC`를 찾을 수 없음:** [패키지 설치](quickstart.md#install-the-package)를 확인합니다. asmdef를 쓰는 스크립트는 해당 어셈블리 참조에 `K13A.ANDC`를 추가합니다.
 2. **`Check the byte budget and control count.`** Data Loopback은 오류가 나면 스스로 꺼집니다. 제어값을 0~1 사이의 64개로 맞추고 예산을 160 B로 되돌린 뒤 다시 재생하세요. [블록 크기](compression.md)를 확인한 뒤 예산을 줄입니다.
 3. **셰이더만 실패:** C#과 [Read Field 셰이더](shaders.md)에 첫 예제의 등간격 값 64개를 담은 93 B 패킷을 넘기고 CRC부터 확인합니다. 유효하다면 필드 1의 63번 픽셀이 1인지 보세요. 첫 픽셀은 원래 0입니다.
-4. **Profile Analyzer 또는 `--method channels`가 없음:** [학습 가이드](training.md#channel-selection)에서 0.3.0과 도구를 포함한 소스 버전을 구분합니다.
+4. **Profile Analyzer 또는 `--method channels`가 없음:** Unity 패키지와 [학습 폴더](training.md#setup)가 모두 0.4.0 이상인지 확인하세요. 패키지를 업데이트해도 따로 풀어 둔 학습 도구는 바뀌지 않습니다.
 
 [이슈](https://github.com/kibalab/ANDC/issues)에는 Unity 버전, 플랫폼, 대상, 필드 순서와 정책, 모델 지문, 예산, 실제 길이, 작은 합성 재현 예제를 적어 주세요. 비공개 캡처는 올리지 마세요.

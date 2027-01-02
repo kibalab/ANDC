@@ -13,8 +13,8 @@
     - shaders
 - title: Learned models
   pages:
-    - training
     - models
+    - training
 - title: Reference
   pages:
     - csharp

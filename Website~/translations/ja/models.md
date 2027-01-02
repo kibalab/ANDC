@@ -1,8 +1,87 @@
-# モデルの仕組みとファイル形式
+# モデルの選び方とファイル形式
 
-`.andc` には両側で共有するパラメーターを格納します。学習には多数の例を使いますが、推論に必要なのは今回の入力だけです。Player に過去の入力や Python は不要です。[学習とインポート](training.md)
+## パッケージの内容 {#choose-model}
+
+Unity の Project ウィンドウで **Packages** 内の ANDC パッケージを開き、**Models**（`Packages/com.kibalab.andc/Models`）を選びます。ANDC 0.4.0 に同梱された 7 つのモデルはここから直接ドラッグできます。Python のインストールやサンプルのインポートは不要です。
+
+| モデル | 形式 | 選び方 |
+| --- | --- | --- |
+| **Extended128** | AND2 | ダンスにはまずこのモデルを試します。Linear128 より多くのクリップで学習しています。 |
+| **Linear128** | AND2 | 手元の動きで Extended128 と比較するための基準モデルです。 |
+| **Calibrated128** | AND2 | 手足の位置が重要な場合に、位置誤差と最大パケットサイズを Extended128 と比較します。 |
+| **Dance64** | AND1 | 潜在値 64 バイトを含む固定長 96 バイトのパケットです。**Compact Layout** をオフにします。 |
+| **Lights** | ANDV | 複数のチャンネルが滑らかな波形に沿って一緒に変化する 128 個の照明レベルに使います。 |
+| **RepeatedLights** | ANDV | 8 個の制御値を同じ順序で 16 回繰り返す入力用です。[128 要素の例](#connect-vector-model)で使います。 |
+| **Shapes** | ANDV | 相関のある 64 個の制御値の変化を学習しています。ARKit の 51 チャンネルには対応しません。 |
+
+[Local Loopback](poses.md#bind-two-rigs) では両方のリグの **Model** に同じポーズのメインアセットを割り当てます。4 つのポーズモデルはどれも、Hips のほかに Upper Chest、両足のつま先、すべての手指の関節を含む 51 本のボーンの割り当てが必要です。目と顎は不要です。足りない場合は Avatar の設定を直すか、[リグに合わせて学習](training.md#learn-a-humanoid-pose)してください。キャラクターとアニメーションクリップは付属しません。
+
+名前の `128` は AND2 専用バッファーのバイト数で、Compact パケットの上限ではありません。関節の角度誤差を制限するには送受信側で **Compact Layout** と **Bounded Error** を有効にします。バイト数を制限する前に [Profile Analyzer](training.md#compare-pose-models) で同じクリップを使って 3 モデルを比較してください。 [ダンスの検証結果](https://github.com/kibalab/ANDC/blob/v0.4.0/Validation~/Hybrid.md)
+
+数値モデル 3 種は 0～1 の合成データで学習しています。チャンネル数が合っても値の変化が異なると圧縮に役立たない場合があります。[Data Loopback](quickstart.md#data-loopback) はモデルなしで動作します。
+
+## どのファイルを使うか {#model-formats}
+
+`AND1`、`AND2`、`ANDV` は `.andc` ファイルの先頭 4 バイトに記録された形式名です。プリセット名やパケットのバージョンではありません。[0.4.0 のインポーター](https://github.com/kibalab/ANDC/blob/v0.4.0/Packages/com.kibalab.andc/Editor/ModelImporter.cs) は `AND3` に対応していません。`ANDP` はモデルではなく、学習に使う収録データです。
+
+| 入力 | ファイル形式 | Unity での割り当て先 |
+| --- | --- | --- |
+| ボーンを割り当てたヒューマノイド | 適応型 `AND2` | `ANDCHumanoid` の **Model** にメインアセットの `ANDCModel` を指定します。専用形式と両方の Compact レイアウトを使えます。 |
+| 既存の固定長ポーズストリーム | `AND1` | 同じ **Model** 欄に指定し、**Compact Layout** をオフにします。ベクトルのサブアセットはありません。 |
+| Float、Vector2、Vector3 の配列 | 数値用 `ANDV` | 配列フィールドの **Vector Model** に `ANDCVectorModel` を指定します。学習時と同じ列を同じ順序で入力します。 |
+| 関節の回転配列 | [回転用 `ANDV`](training.md#learn-a-vector-block)（`--rotations`）または `AND2` のベクトルサブアセット | `QuaternionArray` の **Vector Model** に指定し、学習順に回転を渡します。`ANDV` にボーン ID はありません。 |
+
+自分で作成した `.andc` は `Assets` に入れます。送受信のプロジェクトが異なる場合は同じファイルをそれぞれに配布します。一つのプロジェクトで **Local Loopback** を使う場合は両方のコンポーネントに**同一のアセット**を指定します。
+
+[ポーズの例](training.md#learn-a-humanoid-pose)で作成した `Performer.andc` を Project ウィンドウで展開します。`ANDCHumanoid` には **Performer** を指定して **Format**、**Model ID**、**Joints** を確認します。関節配列だけを送る場合は **Performer Vector** を選びます。単独の `ANDV` は `ANDCVectorModel.Rotations` が `true` なら回転用、`false` なら数値用です。
+
+## 数値モデルを割り当てる {#connect-vector-model}
+
+**Assets > Create > ANDC > Data Profile** でプロファイルを作成します。この例では同梱の `RepeatedLights.andc` を使います。
+
+1. **Decoder Target** を `Gpu` または `Cpu` に変更し、**Compact Layout** はオフにします。既定の `Portable` では **Vector Model** は表示されず、以前割り当てたモデルも使われません。
+2. **Fields** の先頭の項目を開き、**Type** を **Float 32 Array**、**Max Elements** を 128、**Compression** を **Error Bounded** に設定します。
+3. **Minimum** を 0、**Maximum** を 1、**Max Error / Component** を 0.002 にします。**RepeatedLights** を **Vector Model** にドラッグし、**Schema ID** が変わることを確認します。このテストに必要なプロファイルは一つだけです。受信側を接続するときは両方の ID を照合します。
+
+C# でフィールドを手動で組み立てる代わりに [`profile.CreateSchema()`](schema.md#define-the-shared-contract) を呼びます。モデルとフィールドに加えて **Decoder Target** も合わせてください。`Cpu` と `Gpu` ではスキーマ ID が異なります。
+
+### エンコーダーはモデルを使ったか {#check-prediction}
+
+以下を `CheckLevels.cs` として GameObject に取り付け、**Profile** に先ほどのプロファイルを指定します。再生するとフィールド 0 に 128 個の値を渡して 1 ブロックを測定します。
+
+```csharp
+using K13A.ANDC;
+using UnityEngine;
+
+public sealed class CheckLevels : MonoBehaviour
+{
+    public ANDCProfile profile;
+
+    void Start()
+    {
+        var schema = profile.CreateSchema();
+        var frame = new ANDCFrame(schema);
+        var stats = new ANDCAnalyzer(schema);
+        var levels = new float[128];
+        for (int i = 0; i < levels.Length; i++)
+            levels[i] = (i % 8) / 7f;
+
+        if (!frame.TrySetArray(0, levels) || !stats.Measure(frame))
+        {
+            Debug.LogError("Check the first field and its capacity.");
+            return;
+        }
+
+        Debug.Log($"Neural blocks: {stats[0].Blocks(BlockMode.Neural)}");
+    }
+}
+```
+
+`RepeatedLights.andc` では `Neural blocks: 1` と表示されます。再生を止めて **Vector Model** を空にしてから再実行すると `Neural blocks: 0` になります。0 はパケットの失敗を意味しません。128 要素未満では予測を行わず、128 要素がそろっていても[より小さい表現](compression.md)が選ばれることがあります。
 
 ## 予測の流れ {#prediction}
+
+`.andc` には送受信側で共有するパラメーターを格納します。学習には多数の例を使いますが、予測に必要なのは今回の入力だけです。Player に過去の入力や Python は不要です。
 
 ```mermaid
 flowchart TD

@@ -1,12 +1,12 @@
 # 데이터 준비와 모델 학습
 
-**버전:** [0.3.0](quickstart.md)에서는 신경망 벡터 모델과 포즈 모델을 학습할 수 있습니다. 아래 채널 선택 학습기와 Profile Analyzer를 [소스 c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff)에서 확인했습니다. 모든 예제를 실행하려면 이 소스를 쓰기 가능한 새 폴더에 풀고 `Packages/`가 보이는 최상위 폴더에서 명령을 실행하세요. Unity 패키지 캐시에서 실행하지 마세요. 같은 이름의 CSV와 모델 파일은 덮어씁니다.
+`.andc` 파일을 받았다면 다시 학습할 필요 없이 [형식을 확인하고 Unity에 연결](models.md#model-formats)하세요. 아래의 `Levels.andc`와 `Performer.andc`는 패키지에 있는 에셋이 아니라 학습 명령으로 만드는 파일입니다.
 
-별도 Unity 프로젝트에서 **Add package from git URL**로 아래 소스 패키지를 설치합니다. 0.3.0과 중복 설치하지 마세요.
+## 학습 폴더 준비하기 {#setup}
 
-```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
-```
+**ANDC 0.4.0:** `Levels.andc`나 `Performer.andc`를 만들 때는 Unity에 설치한 패키지를 그대로 씁니다. 쓰기 가능한 새 작업 폴더를 만들고 [0.4.0 패키지 ZIP](https://github.com/kibalab/ANDC/releases/download/v0.4.0/com.kibalab.andc-0.4.0.zip)을 그 안의 `Packages/com.kibalab.andc/`에 풉니다. `Packages/com.kibalab.andc/Tools~/` 아래에 `train.py`와 `train_vectors.py`가 있는지 확인하세요. 명령은 `Packages/`가 **보이는 작업 폴더**에서 실행합니다. Unity 패키지 캐시에서 실행하지 마세요. 예제는 같은 이름의 파일을 덮어씁니다.
+
+Unity에서 **ANDC > Profile Analyzer**를 사용하려면 [ANDC 0.4.0](quickstart.md)을 설치하세요. 같은 버전의 `Tools~/channels.py`가 `--method channels` 학습을 담당합니다.
 
 Python 3.10 가상 환경을 활성화하고 CPU에서 검증한 버전으로 NumPy와 PyTorch를 설치합니다.
 
@@ -19,9 +19,11 @@ python -c "import numpy, torch; print(numpy.__version__, torch.__version__)"
 
 ## 벡터 블록 학습 {#learn-a-vector-block}
 
+[학습 폴더와 Python 환경](#setup)을 먼저 준비하세요.
+
 헤더 없는 CSV 또는 2차원 숫자 `.npy` 파일을 씁니다. 한 행은 한 시점의 유한한 값 4~1,024개입니다. 두 기록의 열 순서와 단위를 맞추세요. 신경망 학습에는 시간에 따라 달라지는 값이 필요합니다.
 
-테스트하려면 저장소 루트에 `make_levels.py`를 만듭니다. 한 행 안에서 제어값 8개를 16번 반복해 채널 간 연관성을 만들었습니다. 압축 성능을 평가하려면 이 합성 입력 대신 별도로 녹화한 두 자료를 사용하세요.
+테스트하려면 학습 폴더에 `make_levels.py`를 만듭니다. 한 행 안에서 제어값 8개를 16번 반복해 채널 간 연관성을 만들었습니다. 압축 성능을 평가하려면 이 합성 입력 대신 별도로 녹화한 두 자료를 사용하세요.
 
 ```python
 import numpy as np
@@ -44,6 +46,8 @@ python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Levels.andc -
 
 회전 학습에는 **행마다 회전이 최소 두 개** 필요합니다. 4열씩 묶은 8~1,024열 데이터나 매핑된 관절이 2개 이상인 `.andcposes` 파일을 사용하세요. 회전 하나의 특징은 3개로 잠재 벡터의 최소 너비 4보다 작습니다. 관절 하나만 보낼 때는 학습 없이 `Quaternion` 필드를 사용하세요.
 
+필드 설정은 [인스펙터의 Data Profile](models.md#connect-vector-model)과 아래 C# 코드 중 **한 가지**를 선택합니다.
+
 `Levels.andc`를 `Assets`에 넣으면 임포터가 `ANDV` 헤더를 읽어 `ANDCVectorModel`을 만듭니다. `using K13A.ANDC;`와 `using UnityEngine;`을 추가한 `MonoBehaviour`에 `public ANDCVectorModel levelsModel;` 필드를 선언하세요. 컴포넌트를 GameObject에 붙이고 인스펙터의 **Levels Model**에 에셋을 지정합니다. 아래 코드는 `Start()` 안에 넣습니다.
 
 ```csharp
@@ -60,7 +64,7 @@ var schema = new ANDCSchema(DecoderTarget.Gpu, field);
 
 ## 반복 채널 학습 {#channel-selection}
 
-**소스 버전 전용입니다.** 위에서 만든 `train.csv`와 `holdout.csv`를 그대로 사용합니다. 이 선형 예측기는 각 출력을 선택한 채널 하나 또는 자주 등장한 값으로 표현합니다. 반복되는 조명 큐에 적합한지 시험하고, 연속 페이드에서는 같은 평가 자료로 신경망과 비교하세요.
+위에서 만든 `train.csv`와 `holdout.csv`를 그대로 사용합니다. 이 선형 예측기는 각 출력을 선택한 채널 하나 또는 자주 등장한 값으로 표현합니다. 반복되는 조명 큐에 적합한지 시험하고, 연속 페이드에서는 같은 평가 자료로 신경망과 비교하세요.
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv CueChannels.andc --method channels --test holdout.csv --bytes 36 --tolerance 0.002
@@ -91,9 +95,19 @@ var sender = new ANDCStream(compact) { QuantizeCorrections = true };
 
 휴머노이드 클립이나 `.andcposes`를 쓸 때는 리그와 관절 순서가 같은 모델을 비교합니다. 분석기는 Hips 위치 (0,1,0)과 항등 회전을 사용합니다. 실제 루트 이동이나 렌더링 비용은 측정하지 않습니다.
 
+### 번들 포즈 모델 비교하기 {#compare-pose-models}
+
+1. 재생을 멈추고 **ANDC > Profile Analyzer**를 엽니다. **Source**에서 **Humanoid Clips**를 선택하세요. **Rig**에 Humanoid Animator가 있는 루트 GameObject를, **Clips**에 길이가 0보다 큰 Humanoid 클립을 하나 이상 넣습니다.
+2. **Models (up to 4)**의 크기를 3으로 설정하고 [패키지](models.md#choose-model)의 **Linear128**, **Extended128**, **Calibrated128** 메인 에셋을 넣습니다. **Max Degrees**를 0.25, **Packet limit (B)**를 0으로 두고 **Analyze**를 누릅니다.
+3. 모델별 결과와 그룹 결과를 펼치세요. **Rejected / violations**가 `0 / 0`인지 확인한 뒤 **P95 / P99 / peak (B)**를 비교합니다. Hips를 고정하고 로컬 회전을 측정하므로 손발 위치 오차는 나오지 않습니다.
+
+재생과 달리 분석할 때는 Hips 외에 매핑된 본을 **전부** 내보냅니다. 눈과 턱을 제외한 51개 관절이 정확히 일치해야 합니다. 본이 더 많다면 매핑이 일치하는 테스트용 리그를 쓰거나 해당 리그로 학습하세요. **Dance64**에는 벡터 하위 에셋이 없어 이 비교에는 쓸 수 없습니다.
+
 ## 휴머노이드 포즈 학습 {#learn-a-humanoid-pose}
 
-**ANDC > Export Training Poses**에서 Humanoid Animator와 대표 클립을 선택합니다. 저장소 루트에 `train.andcposes`를 저장하고 같은 리그의 다른 클립으로 `holdout.andcposes`를 내보냅니다. `ANDP`의 한 행에는 Hips를 제외한 관절의 로컬 회전이 정해진 순서로 들어갑니다. Hips와 루트 이동은 학습하지 않습니다.
+아래 두 녹화 파일을 Python 명령을 실행할 [학습 폴더](#setup)에 함께 저장하세요.
+
+**ANDC > Export Training Poses**에서 Humanoid Animator와 대표 클립을 선택합니다. `train.andcposes`를 저장하고 같은 리그의 다른 클립으로 `holdout.andcposes`를 내보냅니다. `ANDP`의 한 행에는 Hips를 제외한 관절의 로컬 회전이 정해진 순서로 들어갑니다. Hips와 루트 이동은 학습하지 않습니다.
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Performer.andc --test holdout.andcposes --packet-bytes 128 --corrections 1 --linear

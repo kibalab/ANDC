@@ -1,12 +1,14 @@
 Tora translation review v1 5421064bca28d557573c1a0cd503a0629fc470efa7a77ab5e88d9cc6389f9e31
 # Humanoid poses
 
-Use an `AND2` [trained model](training.md) to encode Hips local position and rotation plus the local rotations of the mapped non-Hips joints. A character's scene root, scale, morph targets and constraints are not part of this pose. Send additional values in a separate schema when needed.
+Use an `AND2` model such as the [bundled Extended128](models.md#choose-model) to encode Hips local position and rotation plus the local rotations of the mapped non-Hips joints. A character's scene root, scale, morph targets and constraints are not part of this pose. Send additional values in a separate schema when needed.
 
 ## Bind two rigs {#bind-two-rigs}
 
+Bring your own character and animation clip. For **Extended128**, map Hips plus all 51 other Humanoid bones except eyes and jaw, including Upper Chest, toes and every finger joint.
+
 1. Import **Local Loopback** under **Package Manager > ANDC > Samples**. Place two copies of the same Humanoid rig side by side. Keep local axes, hierarchy and proportions identical. Expose the bones if **Optimize Game Objects** hides them.
-2. Add `ANDCHumanoid` to each Animator root and assign the same model. Animate only the source. A receiver Animator that writes the same bones can overwrite the restored pose.
+2. For this sample, add `ANDCHumanoid` to each Animator root and drag the **same** [main pose asset](models.md#model-formats) to **Model** on both. Do not select its Vector subasset or a second copy of the file. Animate only the source. A receiver Animator that writes the same bones can overwrite the restored pose.
 3. Add `ANDCLoopback` to an active GameObject. Set **Sender** and **Receiver** to the two components. Match the layout below and press Play. The receiver should follow the animated bones while its scene root stays put. Check **Last Packet** on the sender. If it stays at zero, check the Avatar and mapped bones with `Bind()`.
 
 | Layout | Use when | Match at both ends |

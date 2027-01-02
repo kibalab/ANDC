@@ -16,12 +16,14 @@ It supports lossless identifiers, bounded errors for measurements and rotations,
 In Unity 2022.3, open **Window > Package Manager > + > Add package from git URL**:
 
 ```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.3.0
+https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.4.0
 ```
 
-For a local install, extract the [package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip) outside `Assets` and select its `package.json` with **Add package from disk**. If you use assembly definitions, reference `K13A.ANDC`.
+For a local install, extract the [package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.4.0/com.kibalab.andc-0.4.0.zip) outside `Assets` and select its `package.json` with **Add package from disk**. If you use assembly definitions, reference `K13A.ANDC`.
 
 Start with **Samples > Data Loopback**. It works without training or model files. Python is only required if you choose to train a predictor.
+
+For [pretrained models](https://kibalab.github.io/ANDC/models/#choose-model), open **Models** in the installed package. Try **Extended128** on both Humanoid rigs or **RepeatedLights** for eight controls repeated 16 times. Installing the package does not change existing streams.
 
 ## Encode and decode
 
@@ -77,7 +79,7 @@ In a Unity 2022.3 Windows Mono Player test, 128 correlated lighting channels wen
 ## Development
 
 - [Unity package](Packages/com.kibalab.andc): runtime, editor tools, shaders, samples and optional Python trainers.
-- [Validation project](Validation~): open with Unity 2022.3.22f1. It references the package from this checkout. Motion captures and trained weights are not included.
+- [Validation project](Validation~): open with Unity 2022.3.22f1. It references the package from this checkout. The validation recordings are not included.
 - [Tora manual](Website~/README.md): build and preview the English, Korean and Japanese documentation.
 
 For a bug report, include the Unity and package versions, decoder target, field definitions, byte budget and a minimal failing input. For compression changes, compare packet sizes, reconstruction errors and rejected frames on the same input. Include a round-trip test with your pull request.
