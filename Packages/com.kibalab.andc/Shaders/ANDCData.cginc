@@ -73,17 +73,17 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
 {
     v = (ANDCView)0;
     if (bytes < 13 || bytes > 65535) return false;
+    uint3 header = uint3(ANDC_WORD(origin, 0u), ANDC_WORD(origin, 1u), ANDC_WORD(origin, 2u));
     uint4 id = (uint4)_ANDCSchema.Load(int3(0,0,0));
     uint4 shape = (uint4)_ANDCSchema.Load(int3(1,0,0));
     if (shape.x == 0)
     {
         if (shape.y < 2 || shape.y > 4) return false;
-        uint2 key = uint2(ANDC_WORD(origin, 0u), ANDC_WORD(origin, 1u));
         [loop] for (uint i = 0; i < shape.y; i++)
         {
             uint at = (uint)_ANDCSchema.Load(int3(2 + i, 0, 0)).x;
             id = (uint4)_ANDCSchema.Load(int3(0, at, 0));
-            if (all(key == (id.xz | (id.yw << 16))))
+            if (all(header.xy == (id.xz | (id.yw << 16))))
             {
                 v.schemaRow = at;
                 break;
@@ -95,8 +95,7 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
     uint4 fixedLayout = (uint4)_ANDCSchema.Load(int3(ANDCMaxPrecision, v.schemaRow, 0));
     if (fixedLayout.y != 0)
     {
-        if (bytes > shape.z || ANDC_WORD(origin, 0u) != (id.x | (id.y << 16)) ||
-            ANDC_WORD(origin, 1u) != (id.z | (id.w << 16))) return false;
+        if (bytes > shape.z || any(header.xy != (id.xz | (id.yw << 16)))) return false;
         v.origin = origin;
         v.length = bytes;
         v.count = shape.x;
@@ -107,7 +106,7 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
         if (v.compact == 2)
         {
             if (bytes < fixedLayout.w) return false;
-            v.control = ANDCBits(origin, 64, 8);
+            v.control = header.z & 255u;
             if (v.control == ANDCRawFrame)
             {
                 if (bytes != shape.z) return false;
@@ -124,9 +123,7 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
         v.directory = 8 + fixedLayout.x;
         return bytes >= v.directory + 4 && shape.z - bytes <= 4 * fixedLayout.z + 3 * shape.y;
     }
-    if (bytes < 20 || ANDC_WORD(origin, 0u) != 0x43444e41u) return false;
-    if (ANDC_WORD(origin, 1u) != (id.x | (id.y << 16)) ||
-        ANDC_WORD(origin, 2u) != (id.z | (id.w << 16))) return false;
+    if (bytes < 20 || header.x != 0x43444e41u || any(header.yz != (id.xz | (id.yw << 16)))) return false;
     uint meta = ANDC_WORD(origin, 3u);
     v.origin = origin;
     v.length = (meta & 65535u);
