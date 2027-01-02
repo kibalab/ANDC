@@ -1,8 +1,12 @@
 # データの準備とモデルの学習
 
-**バージョン:** [0.3.0](quickstart.md) にはニューラルベクトルとポーズの学習ツールが含まれます。以下のチャンネル選択と Profile Analyzer には[ソース c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff) が必要です。全例を試すにはこのソースを書き込み可能な新規フォルダーに展開し、`Packages/` が見えるルートで実行します。Unity のパッケージキャッシュでは実行しないでください。同名の CSV とモデルを上書きします。
+`.andc` ファイルがすでにあれば、再学習せずに[形式を確認して Unity に割り当てます](models.md#model-formats)。以下の `Levels.andc` と `Performer.andc` は付属アセットではなく、学習コマンドの出力です。
 
-別の Unity プロジェクトで **Add package from git URL** から以下のソース版をインストールします。0.3.0 と二重に入れないでください。
+## 学習フォルダーの準備 {#setup}
+
+**ANDC 0.3.0：** `Levels.andc` と `Performer.andc` の作成には、Unity にインストール済みのパッケージをそのまま使えます。書き込み可能な作業フォルダーを新しく作り、[0.3.0 のパッケージ ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip) をその中の `Packages/com.kibalab.andc/` に展開します。`Packages/com.kibalab.andc/Tools~/` に `train.py` と `train_vectors.py` があることを確認し、`Packages/` が**見える作業フォルダー**でコマンドを実行します。Unity のパッケージキャッシュは使わないでください。例では同名のファイルを上書きします。
+
+**チャンネル選択と Profile Analyzer：** この二つにはより新しいソースが必要です。全例を試す場合は上の ZIP の代わりに[ソース c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff) を取得し、そのルートで実行します。別の Unity プロジェクトで **Add package from git URL** から同じバージョンをインストールします。
 
 ```text
 https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
@@ -19,9 +23,11 @@ python -c "import numpy, torch; print(numpy.__version__, torch.__version__)"
 
 ## ベクトルブロックの学習 {#learn-a-vector-block}
 
+先に[学習フォルダーと Python 環境](#setup)を準備します。
+
 ヘッダーなしの CSV または 2 次元の数値 `.npy` を使います。1 行は 1 回の更新で、有限な値が 4～1,024 個必要です。二つの記録で列順と単位をそろえます。ニューラルモデルの学習には時間とともに変化する値が必要です。
 
-動作確認用にリポジトリのルートに `make_levels.py` を作ります。相関を明確にするため、1 行内で 8 個の制御値を 16 回繰り返します。性能評価には、この合成入力ではなく独立した二つの記録を使ってください。
+動作確認用に学習フォルダーに `make_levels.py` を作ります。相関を明確にするため、1 行内で 8 個の制御値を 16 回繰り返します。性能評価には、この合成入力ではなく独立した二つの記録を使ってください。
 
 ```python
 import numpy as np
@@ -43,6 +49,8 @@ python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Levels.andc -
 `--bytes` はパケット全体ではなく潜在表現のバイト数の上限を指定します。4〜200 の 4 の倍数を指定してください。`--rank` は 4〜128 の 4 の倍数です。xyzw 順の単位クォータニオンの組や、構成の一致する `.andcposes` ファイルには `--rotations` を使います。この場合、許容誤差の単位は度です。
 
 回転の学習には **1 行につき最低 2 個の回転**が必要です。4 列ずつ組にした 8～1,024 列のデータか、対応する関節が 2 個以上ある `.andcposes` ファイルを使います。回転 1 個では特徴量が 3 個しかなく、潜在ベクトルの最小幅 4 に届きません。1 関節なら学習せずに `Quaternion` フィールドを使ってください。
+
+フィールド設定には[インスペクターの Data Profile](models.md#connect-vector-model) と以下の C# コードの**どちらか一方**を使います。
 
 `Levels.andc` を `Assets` にコピーします。ヘッダーが `ANDV` なら `ANDCVectorModel` としてインポートされます。`using K13A.ANDC;` と `using UnityEngine;` を追加し、`MonoBehaviour` に `public ANDCVectorModel levelsModel;` を宣言します。GameObject に取り付け、インスペクターの **Levels Model** にアセットを割り当てます。次のコードは `Start()` 内に置きます。
 
@@ -93,7 +101,9 @@ Humanoid クリップや `.andcposes` ではリグと関節順が同じモデル
 
 ## ヒューマノイドポーズの学習 {#learn-a-humanoid-pose}
 
-**ANDC > Export Training Poses** で Humanoid の Animator と代表的なクリップを指定します。リポジトリのルートに `train.andcposes` を保存し、同じリグの別のクリップを `holdout.andcposes` に書き出します。`ANDP` の各行には Hips 以外の関節のローカル回転が決められた順序で入ります。Hips とルートモーションは学習対象ではありません。
+次の二つの収録ファイルは Python を実行する[学習フォルダー](#setup)にそろえてください。
+
+**ANDC > Export Training Poses** で Humanoid の Animator と代表的なクリップを指定します。`train.andcposes` を保存し、同じリグの別のクリップを `holdout.andcposes` に書き出します。`ANDP` の各行には Hips 以外の関節のローカル回転が決められた順序で入ります。Hips とルートモーションは学習対象ではありません。
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Performer.andc --test holdout.andcposes --packet-bytes 128 --corrections 1 --linear

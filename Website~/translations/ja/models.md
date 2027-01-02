@@ -1,8 +1,76 @@
-# モデルの仕組みとファイル形式
+# モデルの選び方とファイル形式
 
-`.andc` には両側で共有するパラメーターを格納します。学習には多数の例を使いますが、推論に必要なのは今回の入力だけです。Player に過去の入力や Python は不要です。[学習とインポート](training.md)
+## パッケージの内容 {#choose-model}
+
+ANDC 0.3.0 には圧縮コード、学習ツール、二つのサンプルが含まれます。学習済みのモデルファイルは付属しません。**Package Manager > ANDC > Samples** から目的に合うサンプルを選んでください。
+
+- [Data Loopback](quickstart.md#data-loopback)：モデルや Python なしで、Transform と制御チャンネルの圧縮と復元をすぐに試せます。
+- [Local Loopback](poses.md#bind-two-rigs)：一方のヒューマノイドの動きをもう一方に適用します。同じ構成のリグを二つとポーズモデルを用意します。送信側からリグに合うポーズモデルを受け取るか、[手元のクリップで学習](training.md#learn-a-humanoid-pose)してください。
+
+## どのファイルを使うか {#model-formats}
+
+`AND1`、`AND2`、`ANDV` は `.andc` ファイルの先頭 4 バイトに記録された形式名です。プリセット名やパケットのバージョンではありません。[0.3.0 のインポーター](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Editor/ModelImporter.cs) は `AND3` に対応していません。`ANDP` はモデルではなく、学習に使う収録データです。
+
+[検証レポート](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/Hybrid.md) にある `Linear128`、`Extended128`、`Calibrated128` は検証に使ったモデルの名前で、インスペクターで選べるプリセットではありません。
+
+| 入力 | ファイル形式 | Unity での割り当て先 |
+| --- | --- | --- |
+| ボーンを割り当てたヒューマノイド | 適応型 `AND2` | `ANDCHumanoid` の **Model** にメインアセットの `ANDCModel` を指定します。専用形式と両方の Compact レイアウトを使えます。 |
+| 既存の固定長ポーズストリーム | `AND1` | 同じ **Model** 欄に指定し、**Compact Layout** をオフにします。ベクトルのサブアセットはありません。 |
+| Float、Vector2、Vector3 の配列 | 数値用 `ANDV` | 配列フィールドの **Vector Model** に `ANDCVectorModel` を指定します。学習時と同じ列を同じ順序で入力します。 |
+| 関節の回転配列 | [回転用 `ANDV`](training.md#learn-a-vector-block)（`--rotations`）または `AND2` のベクトルサブアセット | `QuaternionArray` の **Vector Model** に指定し、学習順に回転を渡します。`ANDV` にボーン ID はありません。 |
+
+`.andc` を `Assets` に入れます。送受信のプロジェクトが異なる場合は同じファイルをそれぞれに配布します。一つのプロジェクトで **Local Loopback** を使う場合は両方のコンポーネントに**同一のアセット**を指定します。
+
+[ポーズの例](training.md#learn-a-humanoid-pose)で作成した `Performer.andc` を Project ウィンドウで展開します。`ANDCHumanoid` には **Performer** を指定して **Format**、**Model ID**、**Joints** を確認します。関節配列だけを送る場合は **Performer Vector** を選びます。単独の `ANDV` は `ANDCVectorModel.Rotations` が `true` なら回転用、`false` なら数値用です。
+
+## 数値モデルを割り当てる {#connect-vector-model}
+
+[128 チャンネルの例](training.md#learn-a-vector-block)で作成した `Levels.andc` を用意し、**Assets > Create > ANDC > Data Profile** でプロファイルを作成します。
+
+1. **Decoder Target** を `Gpu` または `Cpu` に変更し、**Compact Layout** はオフにします。既定の `Portable` では **Vector Model** は表示されず、以前割り当てたモデルも使われません。
+2. **Fields** の先頭の項目を開き、**Type** を **Float 32 Array**、**Max Elements** を 128、**Compression** を **Error Bounded** に設定します。
+3. **Minimum** を 0、**Maximum** を 1、**Max Error / Component** を 0.002 にします。**Levels** を **Vector Model** にドラッグし、**Schema ID** が変わって受信側のプロファイルと一致することを確認します。
+
+C# でフィールドを手動で組み立てる代わりに [`profile.CreateSchema()`](schema.md#define-the-shared-contract) を呼びます。モデルとフィールドに加えて **Decoder Target** も合わせてください。`Cpu` と `Gpu` ではスキーマ ID が異なります。
+
+### エンコーダーはモデルを使ったか {#check-prediction}
+
+以下を `CheckLevels.cs` として GameObject に取り付け、**Profile** に先ほどのプロファイルを指定します。再生するとフィールド 0 に 128 個の値を渡して 1 ブロックを測定します。
+
+```csharp
+using K13A.ANDC;
+using UnityEngine;
+
+public sealed class CheckLevels : MonoBehaviour
+{
+    public ANDCProfile profile;
+
+    void Start()
+    {
+        var schema = profile.CreateSchema();
+        var frame = new ANDCFrame(schema);
+        var stats = new ANDCAnalyzer(schema);
+        var levels = new float[128];
+        for (int i = 0; i < levels.Length; i++)
+            levels[i] = (i % 8) / 7f;
+
+        if (!frame.TrySetArray(0, levels) || !stats.Measure(frame))
+        {
+            Debug.LogError("Check the first field and its capacity.");
+            return;
+        }
+
+        Debug.Log($"Neural blocks: {stats[0].Blocks(BlockMode.Neural)}");
+    }
+}
+```
+
+例の `Levels.andc` では `Neural blocks: 1` と表示されました。再生を止めて **Vector Model** を空にしてから再実行すると `Neural blocks: 0` になります。0 はパケットの失敗を意味しません。128 要素未満では予測を行わず、128 要素がそろっていても[より小さい表現](compression.md)が選ばれることがあります。
 
 ## 予測の流れ {#prediction}
+
+`.andc` には送受信側で共有するパラメーターを格納します。学習には多数の例を使いますが、予測に必要なのは今回の入力だけです。Player に過去の入力や Python は不要です。
 
 ```mermaid
 flowchart TD

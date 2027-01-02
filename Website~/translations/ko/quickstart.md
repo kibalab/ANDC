@@ -71,4 +71,6 @@ Sequence 42: 93 B, peak error 0.001867
 
 테스트마다 재생을 멈추고 코드를 바꾼 뒤 다시 실행합니다. `levels`를 채우는 반복문을 지우면 값 64개가 모두 0이 되어 전체 패킷은 **33 B**입니다. 반복문을 복원하고 바로 뒤에 `levels[0] = 1.5f;`를 추가하면 **285 B**가 됩니다. 기본 범위를 벗어나면 이 예제에서는 [배열 전체를 원본 실수로 기록](compression.md)합니다.
 
+## 모델 없이 Data Loopback 실행하기 {#data-loopback}
+
 연속 동작을 보려면 **Package Manager > ANDC > Samples**에서 **Data Loopback**을 가져옵니다. GameObject에 `ANDCDataLoopback`을 붙이고, 부모 좌표계가 일치하는 서로 다른 Transform을 **Source**와 **Destination**에 지정하세요. 재생 중 원본을 움직이고 돌리면 대상의 로컬 위치와 회전이 바뀝니다. 스케일은 바뀌지 않습니다. 재생 중 컴포넌트 메뉴에서 **Measure Next 300 Frames**를 실행하면 [측정](measurement.md)을 위해 매번 압축과 복원을 한 번 더 수행합니다.

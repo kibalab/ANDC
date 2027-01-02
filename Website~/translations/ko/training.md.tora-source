@@ -1,9 +1,13 @@
-Tora translation review v1 8da431471cba33abfcd4cd77c69ab8f96a1d942eb656378484b84b2294c8c4c4
+Tora translation review v1 ba4fab6e5e2f74a5b14d071d8911dd12b63d7280fe74cc6811061029a5b303f9
 # Training data and models
 
-**Version:** [0.3.0](quickstart.md) includes neural vector and pose training. The channel-selection trainer and Profile Analyzer below require [source revision c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff). For all examples, extract that revision to a writable folder. Run commands from its root, where `Packages/` is visible, not from Unity’s package cache. Use an empty working copy: the example creates or replaces CSV and model files.
+Already have a `.andc` file? [Identify and assign it in Unity](models.md#model-formats) without retraining. `Levels.andc` and `Performer.andc` below are outputs of the training commands, not package assets.
 
-In a separate Unity project install the source package with **Add package from git URL**. Do not install it alongside 0.3.0.
+## Prepare the training folder {#setup}
+
+**ANDC 0.3.0:** To produce `Levels.andc` or `Performer.andc`, keep your installed package. In a new writable folder, extract the [0.3.0 package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip) into `Packages/com.kibalab.andc/`. Check that `Packages/com.kibalab.andc/Tools~/train.py` and `train_vectors.py` exist. Run the commands from the folder **containing** `Packages/`. Do not use Unity’s package cache. The examples overwrite files with the same names.
+
+**Channel selection and Profile Analyzer only:** These require a newer source version. For all examples, use [revision c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff) instead. Run the commands from its repository root and install the matching package in a separate Unity project with **Add package from git URL**:
 
 ```text
 https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
@@ -20,9 +24,11 @@ Check that the output starts with `1.26.4 2.11.0`. The PyTorch build can add a s
 
 ## Learn a vector block {#learn-a-vector-block}
 
+Start in the [training folder with Python ready](#setup).
+
 Use a headerless CSV or a 2D numeric `.npy` file. Each row is one update with 4–1,024 finite values. Use the same columns, order and units in both recordings. The neural trainer needs variation over time.
 
-For a smoke test, create `make_levels.py` in the repository root. It repeats eight controls 16 times per row to give the predictor an obvious correlation. These artificial repetitions are not a performance benchmark.
+For a smoke test, create `make_levels.py` in the training folder. It repeats eight controls 16 times per row to give the predictor an obvious correlation. These artificial repetitions are not a performance benchmark.
 
 ```python
 import numpy as np
@@ -44,6 +50,8 @@ Expect `Levels.andc` and `ANDV inputs=128` with `frames=256`. The reported estim
 `--bytes` sets the latent budget (4 to 200 in steps of 4), not the complete packet length. `--rank` accepts 4 to 128 in steps of 4. Use `--rotations` for unit xyzw groups or matched `.andcposes` files; tolerance then uses degrees.
 
 Rotation training needs **at least two rotations per row**: 8 to 1,024 columns in groups of four, or two or more mapped joints in an `.andcposes` file. A rotation gives three model features, below the minimum latent width of four on its own. For a single joint, use a `Quaternion` field without training.
+
+Choose **one** way to configure the field: [Data Profile in the Inspector](models.md#connect-vector-model) or the C# code below.
 
 Copy `Levels.andc` into `Assets`. The `ANDV` header selects the `ANDCVectorModel` importer. In a `MonoBehaviour` with `using K13A.ANDC;` and `using UnityEngine;`, declare `public ANDCVectorModel levelsModel;`. Attach it to a GameObject, drag the asset to **Levels Model** in the Inspector and put the following code inside `Start()`:
 
@@ -94,7 +102,9 @@ For Humanoid clips or `.andcposes`, compare models with the same rig and joint o
 
 ## Learn a humanoid pose {#learn-a-humanoid-pose}
 
-Use **ANDC > Export Training Poses** with a Humanoid Animator and representative clips. In the repository root save `train.andcposes` and export separate clips on the same rig to `holdout.andcposes`. Each `ANDP` row contains ordered, non-Hips local rotations. Hips and root motion are not learned.
+Export both recordings below into the same [training folder](#setup) where you run Python.
+
+Use **ANDC > Export Training Poses** with a Humanoid Animator and representative clips. Save `train.andcposes` and export separate clips on the same rig to `holdout.andcposes`. Each `ANDP` row contains ordered, non-Hips local rotations. Hips and root motion are not learned.
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Performer.andc --test holdout.andcposes --packet-bytes 128 --corrections 1 --linear

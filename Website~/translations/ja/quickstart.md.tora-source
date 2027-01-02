@@ -1,4 +1,4 @@
-Tora translation review v1 60ac68e7dd87d1c0a90f1eafaf38f8656cc5e3dd5c330df0e4299b20f85d0bfe
+Tora translation review v1 e25775a87ce98af3e50651d1c42bc00cdc1d7ccd865c93aa400b8d87c045fea6
 # Your first packet
 
 ## Install the package {#install-the-package}
@@ -71,5 +71,7 @@ The sequence uses 4 bytes and the levels use 256 before encoding. The [93 B pack
 ## Change the input {#change-the-input}
 
 Stop Play Mode between tests. Remove the loop that fills `levels` and run again: the 64 zeros take **33 B** including the sequence and framing. Restore the loop and insert `levels[0] = 1.5f;` immediately after it. Expect **285 B**. The value exceeds the default range, so the encoder stores [the whole array as raw floats](compression.md).
+
+## Run Data Loopback without a model {#data-loopback}
 
 For a continuous test, import **Data Loopback** under **Package Manager > ANDC > Samples**. Add `ANDCDataLoopback` to a GameObject. Assign two different transforms with matching parent spaces to **Source** and **Destination**. Move and rotate the source in Play Mode. The destination copies the source's local position and rotation; scale stays unchanged. To [measure](measurement.md), choose **Measure Next 300 Frames** from the component menu during playback. This runs a second encode and decode per update.

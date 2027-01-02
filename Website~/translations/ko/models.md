@@ -1,8 +1,76 @@
-# 모델 구조와 파일 형식
+# 모델 선택과 파일 형식
 
-`.andc` 파일은 양쪽이 공유하는 파라미터를 담습니다. 학습에는 여러 샘플이 필요하지만 추론에는 현재 입력 하나만 필요합니다. Player에서 이전 샘플이나 Python 런타임은 필요하지 않습니다. [학습과 임포트](training.md)
+## 설치하면 무엇이 들어 있나요? {#choose-model}
+
+ANDC 0.3.0에는 압축 코드와 학습 도구, 샘플 두 개가 들어 있습니다. 사전 학습된 모델 파일은 포함되지 않습니다. **Package Manager > ANDC > Samples**에서 목적에 맞는 샘플을 선택하세요.
+
+- [Data Loopback](quickstart.md#data-loopback): 모델이나 Python 없이 바로 Transform과 제어 채널을 압축하고 복원해 볼 수 있습니다.
+- [Local Loopback](poses.md#bind-two-rigs): 한 휴머노이드의 동작을 다른 휴머노이드에 적용합니다. 같은 구조의 리그 두 개와 포즈 모델이 필요합니다. 송신 측에서 리그와 호환되는 포즈 모델을 받거나 [직접 녹화한 클립으로 학습](training.md#learn-a-humanoid-pose)하세요.
+
+## 어떤 파일을 써야 하나요? {#model-formats}
+
+`AND1`, `AND2`, `ANDV`는 `.andc` 파일의 첫 4바이트에 적힌 형식 이름입니다. 프리셋이나 패킷 버전이 아닙니다. [0.3.0 임포터](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Editor/ModelImporter.cs)는 `AND3`를 지원하지 않습니다. `ANDP`는 모델이 아니라 학습에 쓰는 녹화 데이터입니다.
+
+[검증 보고서](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/Hybrid.md)의 `Linear128`, `Extended128`, `Calibrated128`은 시험에 사용한 모델 이름입니다. 인스펙터에서 선택하는 기본 옵션이 아닙니다.
+
+| 입력 | 파일 형식 | Unity에서 연결할 곳 |
+| --- | --- | --- |
+| 본이 매핑된 휴머노이드 | 가변 정밀도 `AND2` | `ANDCHumanoid`의 **Model**에 메인 에셋인 `ANDCModel`을 지정합니다. 전용 포맷과 두 Compact 레이아웃을 모두 지원합니다. |
+| 기존 고정 길이 포즈 스트림 | `AND1` | 같은 **Model** 필드에 넣고 **Compact Layout**을 끕니다. 벡터 하위 에셋은 없습니다. |
+| Float, Vector2, Vector3 배열 | 숫자용 `ANDV` | 배열 필드의 **Vector Model**에 `ANDCVectorModel`을 지정합니다. 학습할 때와 같은 열을 같은 순서로 넣습니다. |
+| 관절 회전 배열 | [회전용 `ANDV`](training.md#learn-a-vector-block)(`--rotations`) 또는 `AND2`의 벡터 하위 에셋 | `QuaternionArray`의 **Vector Model**에 지정합니다. 학습 순서대로 회전을 넣으세요. `ANDV`에는 본 ID가 없습니다. |
+
+`.andc` 파일을 `Assets`에 넣으세요. 송수신 프로젝트가 다르면 같은 파일을 각각 배포합니다. 한 프로젝트 안에서 **Local Loopback**을 쓸 때는 두 컴포넌트에 **동일한 에셋 하나**를 지정합니다.
+
+[포즈 예제](training.md#learn-a-humanoid-pose)에서 만든 `Performer.andc`를 Project 창에서 펼쳐 보세요. `ANDCHumanoid`에는 **Performer**를 지정하고 **Format**, **Model ID**, **Joints**를 확인합니다. 관절 배열만 보낼 때는 **Performer Vector**를 선택합니다. 별도 `ANDV` 파일은 `ANDCVectorModel.Rotations`가 `true`이면 회전용, `false`이면 숫자용입니다.
+
+## 숫자 모델 연결하기 {#connect-vector-model}
+
+[128채널 예제](training.md#learn-a-vector-block)에서 만든 `Levels.andc`를 준비하고 **Assets > Create > ANDC > Data Profile**로 프로필을 만듭니다.
+
+1. **Decoder Target**을 `Gpu` 또는 `Cpu`로 바꾸고 **Compact Layout**은 꺼 둡니다. 기본값 `Portable`에서는 **Vector Model**이 보이지 않고 이전에 지정한 모델도 사용하지 않습니다.
+2. **Fields**의 첫 항목을 펼칩니다. **Type**은 **Float 32 Array**, **Max Elements**는 128, **Compression**은 **Error Bounded**로 설정합니다.
+3. **Minimum**은 0, **Maximum**은 1, **Max Error / Component**는 0.002로 지정합니다. **Levels**를 **Vector Model**에 끌어 놓으세요. **Schema ID**가 바뀌고 수신 측 프로필의 ID와 일치하는지 확인합니다.
+
+C#에서 필드를 직접 구성하는 대신 [`profile.CreateSchema()`](schema.md#define-the-shared-contract)를 호출합니다. 모델과 필드 설정 외에 **Decoder Target**도 맞추세요. `Cpu`와 `Gpu`는 서로 다른 스키마 ID를 만듭니다.
+
+### 인코더가 모델을 사용했나요? {#check-prediction}
+
+아래 코드를 `CheckLevels.cs`로 만들어 GameObject에 붙이고 **Profile**에 위에서 만든 프로필을 지정하세요. 재생하면 0번 필드에 값 128개를 넣고 블록 하나를 측정합니다.
+
+```csharp
+using K13A.ANDC;
+using UnityEngine;
+
+public sealed class CheckLevels : MonoBehaviour
+{
+    public ANDCProfile profile;
+
+    void Start()
+    {
+        var schema = profile.CreateSchema();
+        var frame = new ANDCFrame(schema);
+        var stats = new ANDCAnalyzer(schema);
+        var levels = new float[128];
+        for (int i = 0; i < levels.Length; i++)
+            levels[i] = (i % 8) / 7f;
+
+        if (!frame.TrySetArray(0, levels) || !stats.Measure(frame))
+        {
+            Debug.LogError("Check the first field and its capacity.");
+            return;
+        }
+
+        Debug.Log($"Neural blocks: {stats[0].Blocks(BlockMode.Neural)}");
+    }
+}
+```
+
+예제의 `Levels.andc`로 시험했을 때는 `Neural blocks: 1`이 출력됐습니다. 재생을 멈추고 **Vector Model**을 비운 뒤 다시 실행하면 `Neural blocks: 0`이 나옵니다. 0은 패킷 실패를 뜻하지 않습니다. 값이 128개 미만이면 예측을 건너뛰고, 128개여도 [더 작은 표현](compression.md)을 선택할 수 있습니다.
 
 ## 예측 과정 {#prediction}
+
+`.andc` 파일은 송수신 양쪽이 공유하는 파라미터를 담습니다. 학습에는 여러 샘플이 필요하지만 예측에는 현재 입력 하나만 씁니다. Player에는 이전 샘플이나 Python이 필요하지 않습니다.
 
 ```mermaid
 flowchart TD

@@ -71,4 +71,6 @@ The sequence uses 4 bytes and the levels use 256 before encoding. The [93 B pack
 
 Stop Play Mode between tests. Remove the loop that fills `levels` and run again: the 64 zeros take **33 B** including the sequence and framing. Restore the loop and insert `levels[0] = 1.5f;` immediately after it. Expect **285 B**. The value exceeds the default range, so the encoder stores [the whole array as raw floats](compression.md).
 
+## Run Data Loopback without a model {#data-loopback}
+
 For a continuous test, import **Data Loopback** under **Package Manager > ANDC > Samples**. Add `ANDCDataLoopback` to a GameObject. Assign two different transforms with matching parent spaces to **Source** and **Destination**. Move and rotate the source in Play Mode. The destination copies the source's local position and rotation; scale stays unchanged. To [measure](measurement.md), choose **Measure Next 300 Frames** from the component menu during playback. This runs a second encode and decode per update.

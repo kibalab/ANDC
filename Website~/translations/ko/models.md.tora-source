@@ -1,9 +1,77 @@
-Tora translation review v1 4866846fe254142fdb2af29f3282a1fcb70b0e966e7268523c2ee49f7d1ec714
-# Model internals and files
+Tora translation review v1 b82243c41e142a90ac31fd7a54831b305dc917fc8329673f0dfbbe4d2730804e
+# Model selection and file formats
 
-A `.andc` file contains shared parameters. Training consumes many examples; inference consumes one update. No sample history or Python runtime is required in the Player. [Train and import a model](training.md)
+## What comes with ANDC? {#choose-model}
+
+ANDC 0.3.0 includes compression code, trainers and two samples, **not pretrained weights**. In **Package Manager > ANDC > Samples**, choose:
+
+- [Data Loopback](quickstart.md#data-loopback) to try a transform and control channels immediately. No model or Python required.
+- [Local Loopback](poses.md#bind-two-rigs) to animate a second Humanoid. Supply two matching rigs and a pose model. Use a model from the sender that matches your rig or [train one on your clips](training.md#learn-a-humanoid-pose).
+
+## Which file do I need? {#model-formats}
+
+`AND1`, `AND2` and `ANDV` are the first four bytes of a `.andc` file, not presets or packet versions. The [0.3.0 importer](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Editor/ModelImporter.cs) does not accept `AND3`. An `ANDP` recording is training input, not a model.
+
+The [validation report](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/Hybrid.md) uses names such as `Linear128`, `Extended128` and `Calibrated128` for models tested there. These are not options in the Inspector.
+
+| Input | File | Where to assign it |
+| --- | --- | --- |
+| Humanoid with mapped bones | Adaptive `AND2` | Assign the main `ANDCModel` to **Model** on `ANDCHumanoid`. Supports the dedicated codec and both Compact layouts. |
+| Existing fixed-size pose stream | `AND1` | Use the same **Model** field with **Compact Layout** off. There is no vector subasset. |
+| Float, Vector2 or Vector3 arrays | Numeric `ANDV` | Assign the `ANDCVectorModel` to **Vector Model** on the array field. Match the training columns and their order. |
+| An ordered array of joint rotations | [Rotation `ANDV`](training.md#learn-a-vector-block) (`--rotations`) or the `AND2` vector subasset | Assign to **Vector Model** on a `QuaternionArray`. Keep the training order. An `ANDV` file has no bone IDs. |
+
+Import the `.andc` file into `Assets`. In separate projects, distribute identical copies. In **Local Loopback**, drag the **same asset** to both components.
+
+Expand `Performer.andc` from the [pose example](training.md#learn-a-humanoid-pose) in the Project window. For `ANDCHumanoid` select **Performer** and check **Format**, **Model ID** and **Joints**. Choose **Performer Vector** only for the joint array. For a standalone `ANDV`, `ANDCVectorModel.Rotations` distinguishes rotations (`true`) from numeric channels (`false`).
+
+## Connect a numeric model {#connect-vector-model}
+
+With `Levels.andc` from the [128-channel example](training.md#learn-a-vector-block), create a profile via **Assets > Create > ANDC > Data Profile**.
+
+1. Set **Decoder Target** to `Gpu` or `Cpu` and leave **Compact Layout** off. The default `Portable` target hides **Vector Model** and ignores assigned models.
+2. Expand the first entry under **Fields**. Set **Type** to **Float 32 Array**, **Max Elements** to 128 and **Compression** to **Error Bounded**.
+3. Set **Minimum** to 0, **Maximum** to 1 and **Max Error / Component** to 0.002. Drag **Levels** to **Vector Model**. Check that **Schema ID** changes and matches the receiver's profile.
+
+Use [`profile.CreateSchema()`](schema.md#define-the-shared-contract) instead of building the field in C#. Match **Decoder Target** as well as the model and field settings: `Cpu` and `Gpu` yield different schema IDs.
+
+### Did the encoder use the model? {#check-prediction}
+
+Save this as `CheckLevels.cs`, attach it to a GameObject and drag the profile above into **Profile**. Press Play. This measures one block of 128 values in field 0.
+
+```csharp
+using K13A.ANDC;
+using UnityEngine;
+
+public sealed class CheckLevels : MonoBehaviour
+{
+    public ANDCProfile profile;
+
+    void Start()
+    {
+        var schema = profile.CreateSchema();
+        var frame = new ANDCFrame(schema);
+        var stats = new ANDCAnalyzer(schema);
+        var levels = new float[128];
+        for (int i = 0; i < levels.Length; i++)
+            levels[i] = (i % 8) / 7f;
+
+        if (!frame.TrySetArray(0, levels) || !stats.Measure(frame))
+        {
+            Debug.LogError("Check the first field and its capacity.");
+            return;
+        }
+
+        Debug.Log($"Neural blocks: {stats[0].Blocks(BlockMode.Neural)}");
+    }
+}
+```
+
+With the example `Levels.andc` we observed `Neural blocks: 1`. Stop Play Mode, clear **Vector Model** and run again: expect `Neural blocks: 0`. Zero does not mean the packet failed. Arrays shorter than 128 skip prediction, and a full array can [use a smaller encoding](compression.md).
 
 ## Prediction {#prediction}
+
+A `.andc` file contains shared parameters. Training uses many samples, but prediction needs only the current input. The Player needs neither Python nor a history of samples.
 
 ```mermaid
 flowchart TD

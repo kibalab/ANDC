@@ -12,6 +12,7 @@ ANDC is a Unity library for encoding a set of values into one packet per update.
 | Preserve identifiers exactly but allow small changes in measurements | [Field types and error limits](schema.md) |
 | Reuse buffers, skip missing fields or reject bad packets | [Streaming API](streaming.md) |
 | Understand why packet size varies with the input | [Block selection and quantization](compression.md) |
+| Find out what ships with ANDC and where to assign a `.andc` file | [Model selection and file formats](models.md#choose-model) |
 | Fit a predictor for correlated channels | [Training data and models](training.md) |
 | Reconstruct a rig within a joint angle limit | [Humanoid poses](poses.md) |
 | Look up a field in a material | [Shader decoding](shaders.md) |

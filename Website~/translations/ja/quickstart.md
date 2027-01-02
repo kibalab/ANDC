@@ -71,4 +71,6 @@ Sequence 42: 93 B, peak error 0.001867
 
 いったん再生を止めてから変更し、再生し直します。`levels` を埋めるループを削除すると 64 個の値がすべてゼロになり、パケットは **33 B** です。ループを戻し、直後に `levels[0] = 1.5f;` を加えると **285 B** になります。既定の範囲を超えたため、この例では[配列全体を元の浮動小数点数で記録](compression.md)します。
 
+## モデルなしで Data Loopback を試す {#data-loopback}
+
 連続動作を試すには **Package Manager > ANDC > Samples** から **Data Loopback** をインポートします。GameObject に `ANDCDataLoopback` を追加し、親の座標系が一致する別々の Transform を **Source** と **Destination** に指定します。再生中に送信元を移動・回転させると、受信先のローカル位置と回転が追従します。スケールは変わりません。再生中にコンポーネントのメニューから **Measure Next 300 Frames** を実行すると、[計測](measurement.md)のため更新ごとに圧縮と復元をもう一度行います。
