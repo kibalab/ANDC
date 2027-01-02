@@ -280,6 +280,85 @@ Both approaches accepted every Challenge and Blind frame at this cap.
 Packet sizes include ANDC framing only. Reusing the winner requires no
 receiver history. Fit and quality on other productions are not guaranteed.
 
+### GPU cost of selecting a predictor
+
+Run `ModelSelectionProbe.ExportGpu` with the same models and Challenge split.
+Build [GpuCost.cpp](GpuCost.cpp) as in [the benchmark instructions](ANDC.md).
+Pass `SingleLinear128.gpu` for the reference shader from `db4012c`, then the
+same file and `SelectedLinear128.gpu` for the current shader. Both fixtures
+sample the same 256 poses. The second uses the shortest packet per pose
+across Linear128, Extended128 and Calibrated128. The reference shader does
+not understand a model atlas.
+
+```powershell
+& './Validation~/Results/GpuCost.exe' 'Packages/com.kibalab.andc/Shaders/ANDCData.cginc' 'Validation~/Results/SingleLinear128.gpu' 'Validation~/Results/SelectedLinear128.gpu'
+```
+
+Windows D3D11 timestamps, median / p95 microseconds per draw of 256 x 51
+joint rotations. These measure decoding, not transfer, validation, skinning
+or rendering an avatar.
+
+| Device | Reference, single | Current, single | Current, mixed |
+| --- | ---: | ---: | ---: |
+| RTX 4090 | 5.11 / 5.12 | 5.12 / 5.25 | 5.86 / 5.89 |
+| UHD Graphics 770 | 269.32 / 270.98 | 270.34 / 271.64 | 293.39 / 294.70 |
+
+Maximum absolute difference from the CPU reference was 2.09e-7 per
+quaternion component. Single-model median times differed by less than
+0.4%. Mixed packets cost about 14% and 9% more than current single-model
+packets, respectively. This includes the change in packet contents as
+well as the lookup; it does not isolate lookup time.
+
+### Shader integration checks
+
+In the Windows validation project run `Verify.Run`, `VerifyVectors.Run`,
+`VerifyVectors.JointFallback`, `VerifyVectors.Corrections` and
+`ModelSelectionProbe.Run` on D3D11. The original model test ran 26 models
+on the test and holdout splits. All checks passed. The TSMP adapter's
+`PaletteProbe.Run` also passed after caching the three header words.
+Expanding the external word reader repeatedly for both schema lookup and
+validation had crashed UnityShaderCompiler on the palette and field paths.
+
+For a cross-package check, use the TSMP adapter's `NumericBenchmark.Run`
+and `NumericGpuProbe.Run` with the synthetic Lights model. Enable
+`Quantize Corrections` on the sender's numeric model only after updating
+the CPU and shader readers. On 1,200 updates, **including TSMP NetworkFrame
+overhead**, Compact/2 mean / p99 / maximum bytes changed from
+61.64 / 173 / 173 to 59.47 / 105 / 173. The maximum absolute error changed
+from .0019858 to .0019997 at a .002 limit. In the Luma4 shader loopback
+frame 25 went from 173 to 99 B while frame 100 still needed 173 B. Both
+decoded within tolerance. Provision for the peak, not the mean.
+
+For the Android compile check, use a validation project with Android Build
+Support and a local reference to the package. Run the following with
+`$lab` set to the absolute project path. The probe restores the graphics
+API selection after building.
+
+```powershell
+& $unity -batchmode -quit -buildTarget Android -projectPath $lab -executeMethod MobileShaderProbe.Run -logFile "$lab/Logs/mobile.log" | Out-Null
+```
+
+By default this builds ANDCRead and ANDCDecode. To check integration,
+install the adapter, Core and Luma4 in the same project. Append
+`-andcExtraShaders` and one comma-separated argument with these paths:
+
+```text
+Packages/com.kibalab.tsmp.compression.andc/Shaders/ValidatePose.shader
+Packages/com.kibalab.tsmp.compression.andc/Shaders/PosePalette.shader
+Packages/com.kibalab.tsmp.core/Shaders/TSMPShaderChannel.shader
+Packages/com.kibalab.tsmp.core/Shaders/TSMPHumanoidSkinPalette.shader
+Packages/com.kibalab.tsmp.core/Shaders/TSMPHumanoidPosePalette.shader
+Packages/com.kibalab.tsmp.codec.luma4/Runtime/Shaders/TSMPPrepareLuma4Calibration.shader
+Packages/com.kibalab.tsmp.codec.luma4/Runtime/Shaders/TSMPDecodeLuma4Bytes.shader
+```
+
+Unity 2022.3.6f1 (the installed editor with Android Build Support)
+successfully built both nine-shader bundles: Vulkan 220,963 B and OpenGL
+ES 3 129,765 B. The compiler warned about signed/unsigned conversion in
+Publish Shader Channel and possible uninitialized values in Luma4Block
+and SampleBlockLuma. This checks shader compilation only, not an APK,
+on-device decoding, graphics driver compatibility or Quest performance.
+
 ### Additional generalization check
 
 Run `Fixture.Generalization` in the validation project with the three generated
