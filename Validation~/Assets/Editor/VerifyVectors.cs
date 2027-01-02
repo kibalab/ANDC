@@ -6,6 +6,19 @@ using UnityEngine;
 
 public static class VerifyVectors
 {
+    public static void Corrections()
+    {
+        var model = AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/Lights.andc");
+        if (!model) throw new Exception("Missing Lights.andc");
+        foreach (int overrides in new[] { 0, 1, 4, 12, 24 })
+        {
+            using var probe = new NeuralProbe(Shader.Find("ANDC/Read Field"), model, -1, true);
+            Debug.Log("Numeric overrides=" + overrides);
+            probe.Lights(overrides);
+            probe.Report(overrides == 0);
+        }
+    }
+
     public static void Budget() => RateProbe.Budget(AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/Lights.andc"));
 
     public static void Run()

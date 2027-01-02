@@ -79,7 +79,8 @@ public sealed class NeuralProbe : IDisposable
         if (_input.Schema.IsBoundedCompact ? (_buffer[8] & 16) == 0 : _compact || _buffer[18] == (byte)BlockMode.Neural)
         {
             _inferred++;
-            if (size > (_compact ? 31 : 25) + _model.LatentBytes) _escapes++;
+            int prefix = _input.Schema.IsBoundedCompact && !_compact ? 13 : _compact ? 31 : 25;
+            if (size > prefix + _model.LatentBytes) _escapes++;
         }
         if (!gpu) return null;
         if (_input.Schema.IsBoundedCompact && !_compact)
@@ -181,7 +182,7 @@ public sealed class NeuralProbe : IDisposable
         _sum += error;
     }
 
-    public void Lights()
+    public void Lights(int overrides = 0)
     {
         for (int j = 0; j < 1200; j++)
         {
@@ -195,6 +196,11 @@ public sealed class NeuralProbe : IDisposable
             if (j % 25 == 0) _lamps[4] += 0.04f;
             if (j % 100 == 0)
                 for (int i = 0; i < 128; i++) _lamps[i] = (float)(0.5 + Math.Sin(i * i + time) * 0.49);
+            for (int k = 0; k < overrides; k++)
+            {
+                int index = (j * 13 + k * 37) % _lamps.Length;
+                _lamps[index] = Mathf.Clamp01(_lamps[index] + ((k & 1) == 0 ? .008f : -.008f));
+            }
             _input.TrySetArray(0, _lamps);
             var gpu = Process(j % 25 == 0 || j % 71 == 0);
             if (!_output.TryGetArray<float>(0, out var values)) throw new Exception("Lights output");
@@ -206,14 +212,14 @@ public sealed class NeuralProbe : IDisposable
                 if (gpu != null) _gpuWorst = Mathf.Max(_gpuWorst, Mathf.Abs(values[i] - gpu[i].x));
             }
         }
-        if (_escapes == 0 || _inferred == _frames) throw new Exception("Neural fallback untested");
+        if (overrides == 0 && (_escapes == 0 || _inferred == _frames)) throw new Exception("Neural fallback untested");
     }
 
-    public void Report()
+    public void Report(bool requireNeural = true)
     {
         double us = 1e6 / ((_frames - 20) * (double)Stopwatch.Frequency);
         Debug.Log($"ANDC DATA neural={_model.name} compact={_compact} frames={_frames} neural={_inferred} corrected={_escapes} bytes={_min}/{(double)_bytes/_frames:F2}/{_max} mean={_sum/_samples:F6} worst={_worst:F6} gpu={_gpuWorst:E3} encodeUs={_send*us:F2} decodeUs={_apply*us:F2}");
-        if (_inferred == 0 || !(_gpuWorst < 0.00001f)) throw new Exception("Neural GPU mismatch");
+        if ((requireNeural && _inferred == 0) || !(_gpuWorst < 0.00001f)) throw new Exception("Neural GPU mismatch");
     }
 
     public void Dispose()
