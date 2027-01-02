@@ -32,11 +32,15 @@ public static class RecordingProbe
         Measure("packed", new ANDCSchema(DecoderTarget.Gpu, field), frames, false);
         field.model = model;
         var schema = ANDCSchema.BoundedCompact(DecoderTarget.Gpu, field);
-        Measure("compact", schema, frames, false);
-        Measure("compact-q8", schema, frames, true);
+        using var gpu = args.Contains("-andcRecordingGpu")
+            ? new NeuralProbe(Shader.Find("ANDC/Read Field"), model, -1, true, schema)
+            : null;
+        Measure("compact", schema, frames, false, gpu);
+        Measure("compact-q8", schema, frames, true, gpu);
     }
 
-    private static void Measure(string label, ANDCSchema schema, float[][] frames, bool quantize)
+    private static void Measure(string label, ANDCSchema schema, float[][] frames, bool quantize,
+        NeuralProbe gpu = null)
     {
         var encoder = new ANDCStream(schema) { QuantizeCorrections = quantize };
         var decoder = new ANDCStream(schema);
@@ -49,6 +53,7 @@ public static class RecordingProbe
         float worst = 0;
         double sum = 0;
         int predicted = 0;
+        float gpuWorst = 0, cpuGpuDelta = 0;
         for (int i = 0; i < frames.Length; i++)
         {
             var input = frames[i];
@@ -57,18 +62,27 @@ public static class RecordingProbe
                 values.Length != count) throw new InvalidDataException($"Rejected {label} frame {i} at {budget} bytes");
             sizes[i] = size;
             if (schema.IsBoundedCompact && (packet[8] == 0 || packet[8] == 28)) predicted++;
+            var pixels = gpu?.ReadField(packet, size, 0);
             for (int j = 0; j < count; j++)
             {
                 float error = Mathf.Abs(values[j] - input[j]);
                 if (!(error <= schema[0].tolerance)) throw new InvalidDataException($"Error bound at {i}:{j}");
                 worst = Mathf.Max(worst, error);
                 sum += error;
+                if (pixels == null) continue;
+                float gpuError = Mathf.Abs(pixels[j].x - input[j]);
+                float delta = Mathf.Abs(pixels[j].x - values[j]);
+                if (!(gpuError <= schema[0].tolerance && delta <= .00001f))
+                    throw new InvalidDataException($"GPU mismatch at {i}:{j} error={gpuError} delta={delta}");
+                gpuWorst = Mathf.Max(gpuWorst, gpuError);
+                cpuGpuDelta = Mathf.Max(cpuGpuDelta, delta);
             }
         }
         Array.Sort(sizes);
         int p99 = sizes[(int)Math.Ceiling(.99 * sizes.Length) - 1];
         Debug.Log($"ANDC recording {label} channels={count} frames={frames.Length} predicted={predicted} " +
             $"bytes min/mean/p99/max={sizes[0]}/{sizes.Average():F2}/{p99}/{sizes.Last()} " +
-            $"meanError={sum / frames.Length / count:F7} maxError={worst:F7}");
+            $"meanError={sum / frames.Length / count:F7} maxError={worst:F7}" +
+            (gpu == null ? "" : $" gpuMax={gpuWorst:F7} cpuGpuDelta={cpuGpuDelta:E3}"));
     }
 }
