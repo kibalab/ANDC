@@ -1,6 +1,6 @@
 # ベンチマーク結果
 
-[検証記録](https://github.com/kibalab/ANDC/blob/main/Validation~/ANDC.md#measurements)からの抜粋です。Unity 2022.3.22f1、Windows x64 Mono Player、Direct3D 11、i9-13900K、RTX 4090 で合成データを使用しました。Gpu 向けでも時間は C# の処理のみで、シェーダー実行、通信遅延、描画は含みません。
+[検証記録](https://github.com/kibalab/ANDC/blob/main/Validation~/ANDC.md#measurements)からの抜粋です。最初の表では Unity 2022.3.22f1、Windows x64 Mono Player、Direct3D 11、i9-13900K、RTX 4090 で合成データを使用しました。Gpu 向けでも時間は C# の処理のみで、シェーダー実行、通信遅延、描画は含みません。
 
 ## サイズと時間 {#size}
 
@@ -18,6 +18,10 @@ B はバイトです。数値が 3 つなら最小 / 平均 / 最大、1 つな�
 
 - **照明:** 学習に使わなかった 1,200 件中 1,153 件で予測を使用しました。絶対誤差は平均 0.000108、最大 0.001986 で上限 0.002 以内でした。最大パケットは**平均の約 3.7 倍**なので 42 B の予算では収まりません。
 - **混合:** 2,048 回で削減率は 62.13～72.20% でした。262,144 個のレベルがすべて上限 0.002 を満たし、可逆フィールドは一致しました。一方、真偽値 1 個だけの別試験では **1 B が 21 B に増えました**。
+
+**Compact/2 の別測定（Editor）。** 12 チャンネルに変化を加えた合成照明データ 1,200 件で、[補正値の量子化](packets.md#numeric-corrections)により平均は 99.34 B から 51.40 B に減りました。最大は 141 B のままです。平均絶対誤差は 0.000429 から 0.000513 に増えましたが、上限 0.002 を超えた値はありません。予算には平均ではなく最大サイズを使ってください。[測定方法](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#optional-compact2-numeric-corrections)
+
+**モデルによる違い。** 別途記録した照明キューの状態 520 件では、モデルなしで平均 80.20 B、従来の予測器で 141 B でした。チャンネルを選ぶよう学習した予測器では平均 49.72 B、最大 127 B でした。連続 DMX ではなくキューの状態を比較しています。[独立した記録と制約](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#channel-selection-on-independent-traces)
 
 ## 連続実行 {#continuous}
 

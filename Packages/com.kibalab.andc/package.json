@@ -1,6 +1,6 @@
 {
   "name": "com.kibalab.andc",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "displayName": "ANDC - Adaptive Neural Data Compression",
   "description": "Schema-driven real-time data and pose compression with CPU and shader decoders.",
   "unity": "2022.3",

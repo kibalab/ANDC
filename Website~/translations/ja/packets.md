@@ -83,4 +83,4 @@ Compact/2 のオフセット 8 が形式を決めます。固定フィールド�
 
 インデックスはベクトルの各軸を含めて 0 から数え、重複のない昇順です。復元式は `min + code * ((max - min) / 255)` です。パッキング精度が 8 ビット以下の誤差制限付き数値配列が対象で、回転は含みません。各補正値の復元誤差を調べ、条件を満たさない場合やパッキングが小さい場合は別の表現を選びます。固定フィールドなし、潜在値 12 B、実数 128 個で 5 件補正すると 55 B が 35 B になります。全体のパッキングは 141 B のままです。
 
-バージョンはスキーマで区別します。最初のバイトだけでレイアウトを推測しないでください。残差のパッキング、指数の復元、フィンガープリントの生成については、[ビット単位の仕様](https://github.com/kibalab/ANDC/blob/main/Packages/com.kibalab.andc/Documentation~/Data.md)と[スキーマの実装](https://github.com/kibalab/ANDC/blob/v0.2.1/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs)を参照してください。
+バージョンはスキーマで区別します。最初のバイトだけでレイアウトを推測しないでください。残差のパッキング、指数の復元、フィンガープリントの生成については、[ビット単位の仕様](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Documentation~/Data.md)と[スキーマの実装](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs)を参照してください。

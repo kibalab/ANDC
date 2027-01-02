@@ -27,6 +27,8 @@ These are signatures for reference. Include the file; do not redeclare them. Che
 
 Override `ANDC_WORD(origin, word)` before the include to supply one little-endian `uint` per four bytes. The input bytes and layout must remain stable throughout the pass.
 
+For [multiple predictors](models.md#model-selection), pass the combined GPU schema to `Create`, not `Candidate(0)`. Rebuild the layout texture whenever the candidate set changes. `ANDCTryOpen` selects a layout by the packet fingerprint. An unknown fingerprint fails; do not retry it as the primary model. Update the include and rebuild shaders before sending [control 28](packets.md#numeric-corrections).
+
 ## ANDC.cginc {#pose}
 
 ```hlsl

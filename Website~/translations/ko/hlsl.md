@@ -26,6 +26,8 @@ bool ANDCTryRead(ANDCFieldView f, uint element, out float4 value);
 
 저장소를 바꾸려면 파일을 포함하기 전에 `ANDC_WORD(origin, word)`를 정의해 4바이트마다 리틀 엔디언 `uint` 하나를 반환하세요. 패스 중에는 바이트와 레이아웃을 바꾸지 않습니다.
 
+[여러 예측기](models.md#model-selection)를 쓸 때는 `Candidate(0)` 대신 전체 후보가 담긴 GPU 스키마를 `Create`에 넘깁니다. 후보 구성이 바뀌면 레이아웃 텍스처를 다시 생성하세요. `ANDCTryOpen`은 패킷 지문으로 레이아웃을 선택합니다. 알 수 없는 지문이면 실패하므로 기본 모델로 재해석하지 마세요. [제어값 28](packets.md#numeric-corrections)을 송신하기 전에 include를 갱신하고 셰이더를 다시 빌드하세요.
+
 ## ANDC.cginc {#pose}
 
 ```hlsl

@@ -26,6 +26,8 @@ bool ANDCTryRead(ANDCFieldView f, uint element, out float4 value);
 
 格納先を変えるにはインクルード前に `ANDC_WORD(origin, word)` を定義し、4 バイトごとにリトルエンディアンの `uint` を返します。パス中は入力とレイアウトを変更しません。
 
+[複数の予測器](models.md#model-selection)を使う場合は、`Candidate(0)` ではなく全候補を含む GPU スキーマを `Create` に渡します。候補が変わるたびにレイアウトテクスチャを作り直してください。`ANDCTryOpen` はパケットの識別値でレイアウトを選びます。未知の識別値では失敗するため、先頭モデルで読み直さないでください。[制御値 28](packets.md#numeric-corrections) の送信前に include を更新し、シェーダーを再ビルドしてください。
+
 ## ANDC.cginc {#pose}
 
 ```hlsl

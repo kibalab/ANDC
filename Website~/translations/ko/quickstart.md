@@ -5,10 +5,10 @@
 Unity 2022.3에서 **Window > Package Manager**를 열고 **+ > Add package from git URL**에 다음 주소를 입력합니다.
 
 ```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.2.1
+https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.3.0
 ```
 
-또는 [패키지 ZIP](https://github.com/kibalab/ANDC/releases/download/v0.2.1/com.kibalab.andc-0.2.1.zip)을 `Assets` 바깥의 유지할 폴더에 풀고 **Add package from disk**에서 `package.json`을 선택합니다. 한 프로젝트에서는 두 방법 중 하나만 사용하세요.
+또는 [패키지 ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip)을 `Assets` 바깥의 유지할 폴더에 풀고 **Add package from disk**에서 `package.json`을 선택합니다. 한 프로젝트에서는 두 방법 중 하나만 사용하세요.
 
 런타임에는 Unity 애니메이션 모듈과 리틀 엔디언 환경이 필요합니다. 자체 어셈블리 정의를 쓰는 경우 `K13A.ANDC` 참조를 추가합니다. 네임스페이스도 같은 이름입니다. Python은 모델을 학습할 때만 필요합니다.
 

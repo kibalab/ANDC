@@ -50,6 +50,12 @@ bool TryDecode(byte[] packet, int offset, int length, ANDCFrame destination)
 
 오프셋과 길이는 바이트 단위입니다. 인코딩 실패 시 false와 길이 0을 반환하므로 이전 버퍼를 보내지 마세요. 디코딩 실패 시 직전 프레임이 유지됩니다. 성공하면 포함된 필드만 덮는 게 아니라 프레임 전체를 교체합니다. 제한 오차 포즈의 `Search` 기본값은 `PoseSearch.Adaptive`입니다.
 
+**Compact/2 예측기(0.3.0).** 단일 오차 제한 스키마에서 `WithAlternatives(params ANDCVectorModel[] models)`를 한 번 호출합니다. 반환된 새 스키마의 0번은 기본 모델이고 서로 다른 대안 1~3개가 뒤따릅니다. 이 스키마로 두 프레임과 스트림을 생성하세요. `0 <= i < schema.CandidateCount` 범위에서 송수신 측을 비교할 때는 순번 대신 `schema.Candidate(i).Fingerprint`를 사용합니다. [예제와 일치 조건](models.md#model-selection)
+
+- `SelectionInterval`의 기본값은 1로, 인코딩할 때마다 탐색합니다. 30이면 다음 인코딩 최대 29회까지 선택한 모델을 재사용합니다. 바이트 예산을 넘으면 즉시 다시 탐색합니다.
+- `LastCandidate`는 Compact 인코딩 또는 디코딩 성공 직후에만 읽으세요. 초기값은 −1이며 실패 시 새 후보를 나타내지 않습니다.
+- `QuantizeCorrections`는 기본 모델의 설정으로 초기화됩니다. 송신 스트림에서 바꾸면 모든 후보에 적용됩니다. [숫자 보정값을 8비트로 저장](packets.md#numeric-corrections)하는 옵션이며 회전 정밀도에는 영향을 주지 않습니다. 먼저 수신기를 업데이트하세요.
+
 ## ANDCAnalyzer {#analyzer}
 
 `Measure(frame, budget = 65535)`는 왕복 검사를 실행합니다. `Savings`(비율), `MaxPacketBytes`, `EncodeMicroseconds`, `DecodeMicroseconds`를 해석하기 전에 `Frames`와 `Rejected`를 함께 확인하세요. 필드별로 `analyzer[i].PeakError`, `Violations`, `Blocks(mode)`를 확인합니다. [별도 측정](measurement.md)에서 사용하세요.
