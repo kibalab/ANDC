@@ -76,7 +76,8 @@ public sealed class NeuralProbe : IDisposable
         _max = Math.Max(_max, size);
         _bytes += size;
         _frames++;
-        if (_input.Schema.IsBoundedCompact ? (_buffer[8] & 16) == 0 : _compact || _buffer[18] == (byte)BlockMode.Neural)
+        if (_input.Schema.IsBoundedCompact ? (_buffer[8] & 16) == 0 || _buffer[8] == 28 :
+            _compact || _buffer[18] == (byte)BlockMode.Neural)
         {
             _inferred++;
             int prefix = _input.Schema.IsBoundedCompact && !_compact ? 13 : _compact ? 31 : 25;
@@ -129,11 +130,13 @@ public sealed class NeuralProbe : IDisposable
             if (!_output.Bytes(i).SequenceEqual(_randomAccess.Bytes(i))) throw new Exception("History dependency");
     }
 
-    public Vector4[] ReadPose(byte[] data, int size)
+    public Vector4[] ReadPose(byte[] data, int size) => ReadField(data, size, 2);
+
+    public Vector4[] ReadField(byte[] data, int size, int field)
     {
         Array.Copy(data, _buffer, size);
         _material.SetInteger("_PacketBytes", size);
-        _material.SetInteger("_Field", 2);
+        _material.SetInteger("_Field", field);
         _packet.LoadRawTextureData(_buffer);
         _packet.Apply(false);
         return Read();
@@ -182,8 +185,9 @@ public sealed class NeuralProbe : IDisposable
         _sum += error;
     }
 
-    public void Lights(int overrides = 0)
+    public void Lights(int overrides = 0, bool quantize = false)
     {
+        _codec.QuantizeCorrections = quantize;
         for (int j = 0; j < 1200; j++)
         {
             double time = (4000 + j) / 60.0;
@@ -209,7 +213,9 @@ public sealed class NeuralProbe : IDisposable
                 float error = Mathf.Abs(values[i] - _lamps[i]);
                 if (!(error <= 0.002f)) throw new Exception("Light bound");
                 Track(error);
-                if (gpu != null) _gpuWorst = Mathf.Max(_gpuWorst, Mathf.Abs(values[i] - gpu[i].x));
+                if (gpu == null) continue;
+                if (!(Mathf.Abs(gpu[i].x - _lamps[i]) <= .002f)) throw new Exception("GPU light bound");
+                _gpuWorst = Mathf.Max(_gpuWorst, Mathf.Abs(values[i] - gpu[i].x));
             }
         }
         if (overrides == 0 && (_escapes == 0 || _inferred == _frames)) throw new Exception("Neural fallback untested");
