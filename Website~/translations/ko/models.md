@@ -70,6 +70,24 @@ ANDV, AND1, AND2 모두 인코더 행렬 다음에 디코더 행렬을 저장합
 | 인코더 | K × (N + 1) |
 | 디코더 | N × (2K + 1) |
 
+## 모델 자동 선택 {#model-selection}
+
+단일 Compact/2 스키마에 `WithAlternatives`로 형태와 의미가 같은 다른 모델을 1~3개 추가합니다. 채널과 관절 순서는 직접 확인하세요. 양쪽에 모든 후보가 필요합니다. GPU 레이아웃을 다시 만들고 같은 버전의 셰이더 인클루드를 사용하세요.
+
+```csharp
+var schema = ANDCSchema.BoundedPose(primary.VectorModel, .25f)
+    .WithAlternatives(second.VectorModel, third.VectorModel);
+var tx = new ANDCStream(schema) { SelectionInterval = 30 };
+var rx = new ANDCStream(schema);
+var input = new ANDCFrame(schema);
+var output = new ANDCFrame(schema);
+var layout = ANDCShaderLayout.Create(schema);
+```
+
+기본 간격 1은 예산에 맞는 인코딩 중 가장 작은 것을 고릅니다. 크기가 같으면 앞의 모델을 택합니다. 간격을 늘리면 선택한 모델을 재사용하되 예산을 넘기면 즉시 다시 고릅니다. CPU 비용은 줄지만 최대 크기가 커질 수 있습니다. 실제 상한은 `TryEncode`로 지정하세요. 모든 후보의 초기 `QuantizeCorrections` 설정은 첫 번째 모델을 따릅니다.
+
+`LastCandidate`는 성공 후 해당 환경에서 선택된 0부터 시작하는 인덱스입니다. `schema.Candidate(i).Fingerprint`는 해당 후보, `schema.Fingerprint`는 첫 번째 모델의 지문입니다. 추가 식별 바이트나 이전 패킷 없이 지문으로 구분하므로 수신 측 목록 순서는 달라도 됩니다. 단일 모델 수신기는 다른 모델의 패킷을 읽지 못합니다.
+
 ## Unity API {#unity}
 
 - `ANDCVectorModel`: `Features`, `Rotations`, `InputBytes`, `LatentSize`, `LatentBytes`, `IsLinear`, `Fingerprint`. `LatentSize`는 값 개수이고 `LatentBytes`에는 보정과 패킷 부가 정보가 포함되지 않습니다.
