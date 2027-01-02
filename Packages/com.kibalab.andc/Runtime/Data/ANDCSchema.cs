@@ -167,6 +167,13 @@ namespace K13A.ANDC
         public int Count => Fields.Length;
         public int MaxPacketSize { get; }
         public int MinPacketSize { get; }
+        private readonly ANDCSchema[] _candidates;
+        public int CandidateCount => _candidates?.Length ?? 1;
+        public ANDCSchema Candidate(int index)
+        {
+            if ((uint)index >= CandidateCount) throw new ArgumentOutOfRangeException(nameof(index));
+            return _candidates == null ? this : _candidates[index];
+        }
         public bool IsCompact { get; }
         public bool IsBoundedCompact { get; }
         public int MaxCorrections { get; }
@@ -207,8 +214,30 @@ namespace K13A.ANDC
         public static ANDCSchema BoundedCompact(DecoderTarget target, params ANDCField[] fields) =>
             new ANDCSchema(target, true, 0, fields, true);
 
+        public ANDCSchema WithAlternatives(params ANDCVectorModel[] models)
+        {
+            if (!IsBoundedCompact || _candidates != null)
+                throw new InvalidOperationException("Start with a single Bounded Compact schema.");
+            if (models == null || models.Length < 1 || models.Length > 3)
+                throw new ArgumentException("Specify one to three additional predictors.", nameof(models));
+            var candidates = new ANDCSchema[models.Length + 1];
+            candidates[0] = this;
+            var fields = Array.ConvertAll(Fields, layout => layout.Field);
+            var fingerprints = new HashSet<ulong> { Fingerprint };
+            for (int i = 0; i < models.Length; i++)
+            {
+                fields[Count - 1].model = models[i];
+                var candidate = BoundedCompact(Target, fields);
+                if (!fingerprints.Add(candidate.Fingerprint))
+                    throw new ArgumentException("Duplicate predictor.", nameof(models));
+                candidates[i + 1] = candidate;
+            }
+            fields[Count - 1] = this[Count - 1];
+            return new ANDCSchema(Target, true, 0, fields, true, candidates);
+        }
+
         private ANDCSchema(DecoderTarget target, bool compact, int maxCorrections, ANDCField[] fields,
-            bool bounded = false)
+            bool bounded = false, ANDCSchema[] candidates = null)
         {
             if (target > DecoderTarget.Portable || fields == null || fields.Length < 1 || fields.Length > 256)
                 throw new ArgumentException("Expected a decoder target and 1 to 256 fields.");
@@ -336,6 +365,9 @@ namespace K13A.ANDC
             using var hash = SHA256.Create();
             var digest = hash.ComputeHash(definition.GetBuffer(), 0, (int)definition.Length);
             for (int i = 0; i < 8; i++) Fingerprint |= (ulong)digest[i] << (8 * i);
+            _candidates = candidates;
+            if (candidates != null)
+                foreach (var candidate in candidates) MinPacketSize = Math.Min(MinPacketSize, candidate.MinPacketSize);
         }
 
         public int FieldOffset(int index) => Fields[index].Offset;

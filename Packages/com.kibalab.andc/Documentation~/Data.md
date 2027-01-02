@@ -120,6 +120,24 @@ mode is tried only when smaller than the current candidate. Large prediction
 errors are corrected individually or the entire block falls back. Tolerance
 in the profile, not the training command, controls the encoder.
 
+## Multiple predictors {#model-selection}
+
+Use `WithAlternatives` on a single Compact/2 schema. Add one to three different predictors of the same shape and meaning. Verify channel and joint order yourself. Both endpoints need all candidates. Recreate GPU layouts and use the matching shader include.
+
+```csharp
+var schema = ANDCSchema.BoundedPose(primary.VectorModel, .25f)
+    .WithAlternatives(second.VectorModel, third.VectorModel);
+var tx = new ANDCStream(schema) { SelectionInterval = 30 };
+var rx = new ANDCStream(schema);
+var input = new ANDCFrame(schema);
+var output = new ANDCFrame(schema);
+var layout = ANDCShaderLayout.Create(schema);
+```
+
+The default interval of 1 chooses the smallest successful encoding within the byte budget. Ties favor the first candidate. With a longer interval the sender reuses the winner, immediately searching again if it does not fit. This can save CPU but raise the peak size. Set the actual limit in `TryEncode`, not just the interval. The primary model determines the initial `QuantizeCorrections` setting for all candidates.
+
+`LastCandidate` is the zero-based local index after success. `schema.Candidate(i).Fingerprint` identifies the packet; `schema.Fingerprint` identifies the primary. No selector byte or previous packet is required. The receiver dispatches by fingerprint even if its list order differs. A single-model receiver cannot decode a different predictor.
+
 ## Compact layout
 
 Use **Compact Layout** on Cpu or Gpu when every frame has the same fields
