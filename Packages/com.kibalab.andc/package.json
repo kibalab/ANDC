@@ -1,6 +1,6 @@
 {
   "name": "com.kibalab.andc",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "displayName": "ANDC - Adaptive Neural Data Compression",
   "description": "Schema-driven real-time data and pose compression with CPU and shader decoders.",
   "unity": "2022.3",
@@ -19,7 +19,7 @@
     },
     {
       "displayName": "Local Loopback",
-      "description": "Encode one humanoid and apply it to a second matching rig.",
+      "description": "Use the same bundled pose model on two matching Humanoid rigs.",
       "path": "Samples~/Loopback"
     }
   ]
