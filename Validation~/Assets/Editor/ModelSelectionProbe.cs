@@ -12,10 +12,32 @@ public static class ModelSelectionProbe
         if (!ok) throw new Exception(name);
     }
 
-    public static void Run()
+    private static ANDCModel[] LoadModels()
     {
         var models = new[] { "Linear128", "Extended128", "Calibrated128" }.Select(name =>
             AssetDatabase.LoadAssetAtPath<ANDCModel>("Assets/Generated/" + name + ".andc")).ToArray();
+        foreach (var model in models.Skip(1))
+        {
+            Check(model.JointCount == models[0].JointCount, "joint count");
+            for (int i = 0; i < model.JointCount; i++)
+                Check(models[0].Joint(i) == model.Joint(i), "joint order");
+        }
+        return models;
+    }
+
+    public static void ExportGpu()
+    {
+        var models = LoadModels();
+        var poses = PoseBench.Read("Results", "challenge", models[0]);
+        var group = ANDCSchema.BoundedPose(models[0].VectorModel)
+            .WithAlternatives(models[1].VectorModel, models[2].VectorModel);
+        CostProbe.Measure(models[0], poses, "Results", "Single");
+        CostProbe.Measure(models[0], poses, "Results", "Selected", group);
+    }
+
+    public static void Run()
+    {
+        var models = LoadModels();
         var primary = ANDCSchema.BoundedPose(models[0].VectorModel);
         var group = primary.WithAlternatives(models[1].VectorModel, models[2].VectorModel);
         var reversed = group.Candidate(2).WithAlternatives(models[1].VectorModel, models[0].VectorModel);
@@ -26,9 +48,6 @@ public static class ModelSelectionProbe
         string[] splits = System.IO.File.Exists("Results/generalization.andcposes")
             ? new[] { "challenge", "blind", "generalization" } : new[] { "challenge", "blind" };
         using var gpu = new NeuralProbe(Shader.Find("ANDC/Read Field"), models[0].VectorModel, 0, true, reversed);
-        foreach (var model in models.Skip(1))
-            for (int i = 0; i < model.JointCount; i++)
-                Check(models[0].Joint(i) == model.Joint(i), "joint order");
         foreach (string split in splits)
         {
             var poses = PoseBench.Read("Results", split, models[0]);
