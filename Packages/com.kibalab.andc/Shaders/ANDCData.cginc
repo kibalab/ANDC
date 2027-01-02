@@ -28,6 +28,7 @@ static const uint ANDCPresenceFlag = 128u;
 static const uint ANDCPackedBlock = 16u;
 static const uint ANDCRawBlock = 20u;
 static const uint ANDCRawFrame = 24u;
+static const uint ANDCQuantizedCorrections = 28u;
 static const float4 ANDCCorrectionRanges = float4(1.0 / 64, 1.0 / 8, 0.5, 4);
 
 Texture2D<float4> _ANDCSchema;
@@ -54,6 +55,7 @@ struct ANDCFieldView
     uint type, scalar, stride, count, mode, bit, width, size, network, tail, corrections, saved;
     float lower, stepSize;
     uint profile, residual;
+    uint correctionIndexBits;
     uint2 jointMask, absoluteMask;
     uint absoluteStart;
 };
@@ -95,7 +97,7 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
                 v.flags = ANDCRawFlag;
                 fixedLayout.x = (uint)_ANDCSchema.Load(int3(ANDCRawColumn, 0, 0)).x;
             }
-            else if (v.control != ANDCPackedBlock && v.control != ANDCRawBlock &&
+            else if (v.control != ANDCPackedBlock && v.control != ANDCRawBlock && v.control != ANDCQuantizedCorrections &&
                      ((v.control & 0x10u) != 0 || (v.control & 0x84u) == 0x84u)) return false;
             v.fixedStart = 9;
             v.directory = 9 + fixedLayout.x;
@@ -191,12 +193,31 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
             if (net.w != info.w) return false;
             if (net.z == 0)
             {
-                if (v.control != 0 || payload < net.y || (payload - net.y) % 6 != 0) return false;
+                if (payload < net.y) return false;
                 f.mode = ANDCBlockNeural;
                 f.tail = f.bit + net.y * 8;
+                if (v.control == ANDCQuantizedCorrections)
+                {
+                    if (f.width > 8 || payload == net.y || payload > (f.count * f.size + 7) / 8) return false;
+                    f.correctionIndexBits = info.w <= 1024 ? 8 : 16;
+                    uint stride = f.correctionIndexBits / 8 + 1;
+                    if ((payload - net.y) % stride != 0) return false;
+                    f.corrections = (payload - net.y) / stride;
+                    f.stepSize = (layout.z - f.lower) / 255.0;
+                    uint next = 0;
+                    [loop] for (uint k = 0; k < f.corrections; k++)
+                    {
+                        uint index = ANDCBits(f.origin, f.tail + k * stride * 8, f.correctionIndexBits);
+                        if (index < next || index >= info.w / 4) return false;
+                        next = index + 1;
+                    }
+                    return true;
+                }
+                if (v.control != 0 || (payload - net.y) % 6 != 0) return false;
                 f.corrections = (payload - net.y) / 6;
                 return f.corrections <= info.w / 4;
             }
+            if (v.control == ANDCQuantizedCorrections) return false;
             f.mode = ANDCBlockBounded;
             f.saved = v.control & 3u;
             f.profile = (v.control >> 5) & 3u;
@@ -454,16 +475,17 @@ bool ANDCNeural(ANDCFieldView f, uint element, out uint4 result)
     [loop] for (uint axis = 0; axis < (rot ? 1 : axes); axis++)
     {
         uint index = rot ? element : baseIndex + axis;
-        uint record = rot ? 16 + 8 * ((f.size + 7) / 8) : 48;
+        uint indexBits = f.correctionIndexBits != 0 ? f.correctionIndexBits : 16;
+        uint record = f.correctionIndexBits != 0 ? indexBits + 8 : (rot ? 16 + 8 * ((f.size + 7) / 8) : 48);
         uint low = 0, high = f.corrections;
         [loop] while (low < high)
         {
             uint mid = (low + high) >> 1;
-            if (ANDCBits(f.origin, f.tail + mid * record, 16) < index) low = mid + 1;
+            if (ANDCBits(f.origin, f.tail + mid * record, indexBits) < index) low = mid + 1;
             else high = mid;
         }
         uint at = f.tail + low * record;
-        if (low >= f.corrections || ANDCBits(f.origin, at, 16) != index) continue;
+        if (low >= f.corrections || ANDCBits(f.origin, at, indexBits) != index) continue;
         if (rot)
         {
             if (f.width != 32) return ANDCReadRotation(f, at + 16, result);
@@ -472,7 +494,9 @@ bool ANDCNeural(ANDCFieldView f, uint element, out uint4 result)
         }
         else
         {
-            uint v = ANDCBits(f.origin, at + 16, 32);
+            uint v = f.correctionIndexBits != 0
+                ? asuint(f.lower + ANDCBits(f.origin, at + indexBits, 8) * f.stepSize)
+                : ANDCBits(f.origin, at + 16, 32);
             if (axis == 0) result.x = v;
             if (axis == 1) result.y = v;
             if (axis == 2) result.z = v;

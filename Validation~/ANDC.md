@@ -11,6 +11,30 @@ and build artifacts are not in Git.
 
 ## Measurements
 
+### Optional Compact/2 numeric corrections
+
+`VerifyVectors.Corrections` in Unity 2022.3.22f1 Windows Editor, D3D11. Use the
+same Lights.andc and 1,200 updates per row and mode. Add alternating ±.008,
+clamped to [0,1], at indices (13 * frame + 37 * k) modulo 128. These are
+synthetic changes, not a recording. Mean packet bytes include ANDC framing.
+
+| Changed channels | Original B | Quantized B | Mean absolute error before / after | Encode us before / after | Decode us before / after |
+| ---: | ---: | ---: | --- | --- | --- |
+| 0 | 29.64 | 27.47 | .000108 / .000103 | 6.71 / 6.09 | 4.09 / 3.77 |
+| 1 | 35.44 | 29.47 | .000180 / .000183 | 6.74 / 6.60 | 4.14 / 4.06 |
+| 4 | 52.85 | 35.48 | .000327 / .000352 | 6.69 / 6.84 | 4.06 / 4.11 |
+| 12 | 99.34 | 51.40 | .000429 / .000513 | 7.36 / 7.87 | 4.62 / 4.63 |
+| 24 | 141.00 | 75.15 | .000982 / .000531 | 12.90 / 7.97 | 3.47 / 4.56 |
+
+Peak size stayed at 141 B. No .002 bound failures, including sampled GPU
+outputs; worst sampled CPU/GPU difference 1.192e-7. The first 20 calls
+are excluded from CPU timing and allocation checks. Peak size, CPU time and
+mean accuracy need separate evaluation. Additional fixtures check 128, 256,
+257 and 1,024 components, exact and insufficient budgets, out-of-range
+fallback, and malformed records with valid checksums on both readers.
+
+### Standard packet fixtures
+
 | Unity Player workload | Source B | Packet B | Saved | Encode / decode (microseconds) |
 | --- | ---: | ---: | ---: | ---: |
 | 32 scalar flags + 16 bounded levels | 96 | 42 | 56.25% | 1.00 / 0.73 |

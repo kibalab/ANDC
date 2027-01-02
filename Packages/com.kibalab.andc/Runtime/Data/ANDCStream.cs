@@ -13,6 +13,7 @@ namespace K13A.ANDC
         private readonly VectorPredictor _compactVector;
         private readonly BoundedBlock _bounded;
         public PoseSearch Search { get; set; } = PoseSearch.Adaptive;
+        public bool QuantizeCorrections { get; set; }
 
         public ANDCStream(ANDCSchema schema)
         {
@@ -23,7 +24,11 @@ namespace K13A.ANDC
             {
                 Wire.Put32(_packet, 0, (uint)schema.Fingerprint);
                 Wire.Put32(_packet, 4, (uint)(schema.Fingerprint >> 32));
-                if (schema.IsBoundedCompact) _bounded = new BoundedBlock(schema);
+                if (schema.IsBoundedCompact)
+                {
+                    _bounded = new BoundedBlock(schema);
+                    QuantizeCorrections = schema[schema.Count - 1].model.QuantizeCorrections;
+                }
                 else if (schema.Columns != 0)
                     _compactVector = new VectorPredictor(schema.Fields[schema.Count - 1], true, schema.MaxCorrections);
                 return;
@@ -73,7 +78,7 @@ namespace K13A.ANDC
             int cursor = _schema.CompactBody;
             if (_bounded != null)
             {
-                int bodySize = _bounded.Encode(source.Data, _packet, cursor, budget - cursor - 4, Search);
+                int bodySize = _bounded.Encode(source.Data, _packet, cursor, budget - cursor - 4, Search, QuantizeCorrections);
                 return bodySize == 0 ? 0 : cursor + bodySize + 4;
             }
             if (_compactVector == null) return cursor + 4;
