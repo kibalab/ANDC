@@ -1,24 +1,50 @@
 # Training data and models
 
-Train a model when channels vary together and a model-free [baseline](measurement.md) leaves room for improvement. A near-constant field is already cheap. If every example is constant the vector trainer rejects the dataset.
+**Version:** [0.3.0](quickstart.md) includes neural vector and pose training. The channel-selection trainer and Profile Analyzer below require [source revision c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff). For all examples, extract that revision to a writable folder. Run commands from its root, where `Packages/` is visible, not from Unity’s package cache. Use an empty working copy: the example creates or replaces CSV and model files.
 
-Work from a repository checkout, or adjust the paths to the extracted package. Install NumPy and PyTorch in an isolated Python environment. The reference training environment used Python 3.10, NumPy 1.26.4 and PyTorch 2.11.0 on CPU. Neither Python nor trained weights ship with the runtime.
+In a separate Unity project install the source package with **Add package from git URL**. Do not install it alongside 0.3.0.
+
+```text
+https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
+```
+
+Use a Python 3.10 virtual environment with NumPy and PyTorch. To reproduce the CPU runs, activate it and install:
+
+```sh
+python -m pip install numpy==1.26.4 torch==2.11.0
+python -c "import numpy, torch; print(numpy.__version__, torch.__version__)"
+```
+
+Check that the output starts with `1.26.4 2.11.0`. The PyTorch build can add a suffix such as `+cpu` or `+cu128`.
 
 ## Learn a vector block {#learn-a-vector-block}
 
-1. Capture one row per update. Keep the same column order, scale and units for training, evaluation and deployment. For example, record 128 normalized controls as 128 columns.
-2. Save a headerless CSV or a two-dimensional `.npy` array. Each row needs 4 to 1,024 finite components. Reserve a separate recording for evaluation rather than alternating rows of one smooth sequence.
-3. Train and inspect the holdout estimates.
+Use a headerless CSV or a 2D numeric `.npy` file. Each row is one update with 4–1,024 finite values. Use the same columns, order and units in both recordings. The neural trainer needs variation over time.
+
+For a smoke test, create `make_levels.py` in the repository root. It repeats eight controls 16 times per row to give the predictor an obvious correlation. These artificial repetitions are not a performance benchmark.
+
+```python
+import numpy as np
+
+for split, seed in (("train", 13), ("holdout", 29)):
+    rng = np.random.default_rng(seed)
+    rows = rng.random((256, 8))
+    levels = np.tile(rows, (1, 16))
+    np.savetxt(split + ".csv", levels, delimiter=",", fmt="%.7f")
+```
 
 ```sh
+python make_levels.py
 python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Levels.andc --test holdout.csv --bytes 32 --tolerance 0.002
 ```
+
+Expect `Levels.andc` and `ANDV inputs=128` with `frames=256`. The reported estimate is a block body before fallback, not a complete packet.
 
 `--bytes` sets the latent budget (4 to 200 in steps of 4), not the complete packet length. `--rank` accepts 4 to 128 in steps of 4. Use `--rotations` for unit xyzw groups or matched `.andcposes` files; tolerance then uses degrees.
 
 Rotation training needs **at least two rotations per row**: 8 to 1,024 columns in groups of four, or two or more mapped joints in an `.andcposes` file. A rotation gives three model features, below the minimum latent width of four on its own. For a single joint, use a `Quaternion` field without training.
 
-Copy `Levels.andc` into `Assets`. The `ANDV` header selects the `ANDCVectorModel` importer. Assign that asset to `levelsModel` in this example:
+Copy `Levels.andc` into `Assets`. The `ANDV` header selects the `ANDCVectorModel` importer. In a `MonoBehaviour` with `using K13A.ANDC;` and `using UnityEngine;`, declare `public ANDCVectorModel levelsModel;`. Attach it to a GameObject, drag the asset to **Levels Model** in the Inspector and put the following code inside `Start()`:
 
 ```csharp
 var field = new ANDCField("levels", FieldType.Float32Array, 128)
@@ -34,27 +60,40 @@ The input width must match the field. A 128-column model can represent 128 float
 
 ## Fit repeated channels {#channel-selection}
 
-Use `--method channels` for repeated lighting cues or correlated expression controls. It is a linear predictor, not a neural network. It selects input channels that reduce correction bytes and predicts each output from one selected channel or a frequent value. Continuous fades may compress better with the default neural trainer. Compare both against packing on the same held-out recording.
+**Source only.** Reuse `train.csv` and `holdout.csv` above. A linear predictor selects input channels and represents each output by a selected channel or a frequent value. Try this for repeated lighting cues. Compare smooth fades with the neural predictor on the same held-out recording.
 
 ```sh
-python Packages/com.kibalab.andc/Tools~/train_vectors.py cues.csv CueChannels.andc --method channels --test unseen.csv --bytes 36 --tolerance 0.002
+python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv CueChannels.andc --method channels --test holdout.csv --bytes 36 --tolerance 0.002
 ```
 
-Use a separate headerless CSV or numeric `.npy` file with 4–256 columns in [0,1] for each split. Keep the same channel order. Fitting samples up to 4,096 training rows; evaluation never changes the weights. Use at least two training rows. The CPU trainer expects 8-bit precision (1/510 ≤ tolerance < 1/254). The latent limit is 8–132 B in increments of four, not a packet limit. For example, the model may select 16 inputs and use 20 latent bytes under a 36 B limit.
+Use 4–256 columns in [0,1], at least two training rows, CPU and `1/510 ≤ tolerance < 1/254`. Fitting samples up to 4,096 rows. The 8–132 B limit in multiples of four applies to the latent, not the full packet. This example selects 8 channels, uses 12 latent bytes and estimates **25 B** including the 13 B Compact/2 overhead. With no fixed fields, packing all 128 values takes 141 B.
 
-Import the result like any numeric ANDV, enable **Quantize Corrections** on the model, and use Bounded Compact with the same range and tolerance. The printed Compact/2 sizes include 13 B of overhead and estimated packing fallbacks. Verify with [Profile Analyzer](#profile-analyzer); floating-point rounding can affect the choice. For `N` normalized components budget 13 + N bytes for packing, before outer framing. Use your own licensed recordings for training and distribution.
+Import `CueChannels.andc` and assign it to `public ANDCVectorModel cueModel;` in the same way. To use Compact/2 instead of the standard schema, replace the previous `Start()` body with the following code. Q8 changes numeric corrections only. All receivers must support [control 28](packets.md#numeric-corrections).
+
+```csharp
+var controls = new ANDCField("controls", FieldType.Float32Array, 128)
+{
+    policy = CompressionPolicy.ErrorBounded,
+    tolerance = 0.002f,
+    model = cueModel
+};
+var compact = ANDCSchema.BoundedCompact(DecoderTarget.Gpu, controls);
+var sender = new ANDCStream(compact) { QuantizeCorrections = true };
+```
 
 ## Compare profiles in Unity {#profile-analyzer}
 
-Open **ANDC > Profile Analyzer**. Use a recording you did not train on. Select Humanoid clips with their rig and sample rate, a matching `.andcposes` file, or a headerless CSV of fixed-width 0..1 controls. Pose recordings contain local joint rotations only. Analysis uses constant hips (position 0,1,0 and identity rotation), not measured root movement.
+Import the two numeric models. Outside Play Mode open **ANDC > Profile Analyzer**, select **Control Csv**, browse to `holdout.csv` and put `Levels` then `CueChannels` in **Models**. Set **Selection interval** to 30, **Max Error** to 0.002 and **Packet limit (B)** to 0. Enable **Quantize Corrections** and click **Analyze**.
 
-Choose up to four compatible models. The analyzer tests them separately and as a group (first model first). Controls include an untrained packed baseline. Use the same selection interval and numeric Q8 setting as the sender. **Packet Limit** applies to ANDC alone; zero uses the schema maximum. An optional framing preset adds overhead for comparison and may enable pose retries. It does not simulate other traffic.
+On the 256 generated rows the analyzer accepted all updates without violations. Mean ANDC sizes were 25 B for CueChannels, 29 B for Levels, 25 B for the group and 106 B for Packed. **Packed** is the standard model-free encoder and can select a palette. The two learned predictors use Compact/2. This compares complete configurations, not the effect of the weights alone.
 
-Run **Analyze**. Each accepted packet is decoded and checked against your absolute component or angular limit. Ranking favors zero violations, then fewer rejections, lower P99, peak and mean packet size. No model is recommended without full acceptance and mean savings. Percentiles and savings describe accepted samples only. Editor CPU times exclude input loading, rendering and network latency. **Export CSV** separates packet, framing and reference bytes. Repeat with another recording before deploying.
+With up to four models the analyzer tests each one and, for two or more, the group. A limit of zero uses the maximum for each schema. The limit excludes optional framing. The ranking puts configurations without error violations first, then compares rejections, P99, maximum and mean bytes. Only accepted updates contribute to size statistics. Use **Export CSV** to separate packet, framing and reference bytes.
+
+For Humanoid clips or `.andcposes`, compare models with the same rig and joint order. The test uses a fixed Hips position (0,1,0) and identity rotation. It does not measure root motion or rendering.
 
 ## Learn a humanoid pose {#learn-a-humanoid-pose}
 
-Use **ANDC > Export Training Poses** with a Humanoid Animator and representative clips. Save `train.andcposes` and export separate clips on the same rig to `holdout.andcposes`. Each `ANDP` row contains ordered, non-Hips local rotations. Hips and root motion are not learned.
+Use **ANDC > Export Training Poses** with a Humanoid Animator and representative clips. In the repository root save `train.andcposes` and export separate clips on the same rig to `holdout.andcposes`. Each `ANDP` row contains ordered, non-Hips local rotations. Hips and root motion are not learned.
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Performer.andc --test holdout.andcposes --packet-bytes 128 --corrections 1 --linear

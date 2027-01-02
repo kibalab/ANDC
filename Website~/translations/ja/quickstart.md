@@ -14,7 +14,7 @@ https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.3.0
 
 ## 圧縮して復元する {#run-a-round-trip}
 
-`ChannelLoopback.cs` を作成し、アクティブな GameObject にアタッチして再生モードに入ります。連番は正確に保持し、0 から 1 の範囲の各チャンネルには最大 0.002 の誤差を許容します。
+`Assets/ChannelLoopback.cs` に以下のコード全体を保存します。コンパイル後、アクティブな GameObject に `ChannelLoopback` を追加して再生します。連番は正確に保持し、0 から 1 の範囲の各チャンネルには最大 0.002 の誤差を許容します。
 
 ```csharp
 using K13A.ANDC;
@@ -59,10 +59,16 @@ public sealed class ChannelLoopback : MonoBehaviour
 }
 ```
 
-Console に `Sequence 42: 93 B` と、0.002 未満の最大誤差が表示されます。`B` はバイトです。元データ 260 B の内訳は連番が 4 B、チャンネル値が 256 B です。ヘッダーを含めて 93 B になる計算は[パケットの内訳](packets.md)を参照してください。
+Console で次の出力を確認します。
+
+```text
+Sequence 42: 93 B, peak error 0.001867
+```
+
+圧縮前の連番は 4 バイト、チャンネル値は 256 バイトです。[93 B のパケット](packets.md#trace-the-93-b-example)にはヘッダーと CRC も含まれます。
 
 ## 入力を変えてみる {#change-the-input}
 
-チャンネル値を初期化するループを削除すると、64 個のゼロが一つの定数ブロックになります。次にループを戻し、その直後に `levels[0] = 1.5f;` を追加します。同じスキーマでも、範囲外の値を含むブロックは元の値を正確に表せる方法で記録する必要があります。[モードの選択基準](compression.md)で違いを確認できます。
+いったん再生を止めてから変更し、再生し直します。`levels` を埋めるループを削除すると 64 個の値がすべてゼロになり、パケットは **33 B** です。ループを戻し、直後に `levels[0] = 1.5f;` を加えると **285 B** になります。既定の範囲を超えたため、この例では[配列全体を元の浮動小数点数で記録](compression.md)します。
 
-連続して動かすには、パッケージの **Samples** タブから **Data Loopback** をインポートします。GameObject に `ANDCDataLoopback` を追加し、親の座標系が一致する別々の Transform を指定します。再生中に送信元を動かすと、受信先がそのローカル位置と回転に追従します。**Measure Next 300 Frames** は追加の処理を行うため、[分析](measurement.md)にだけ使い、実行時の負荷を測る際は無効にしてください。
+連続動作を試すには **Package Manager > ANDC > Samples** から **Data Loopback** をインポートします。GameObject に `ANDCDataLoopback` を追加し、親の座標系が一致する別々の Transform を **Source** と **Destination** に指定します。再生中に送信元を移動・回転させると、受信先のローカル位置と回転が追従します。スケールは変わりません。再生中にコンポーネントのメニューから **Measure Next 300 Frames** を実行すると、[計測](measurement.md)のため更新ごとに圧縮と復元をもう一度行います。

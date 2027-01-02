@@ -4,9 +4,7 @@ Use the [two-field schema](quickstart.md) for the following examples. Initialize
 
 ## Plan a real-time stream {#stream-budget}
 
-At 60 updates per second, a 93 B packet every update costs 5,580 B/s (44.64 kbit/s) before transport overhead. This is an example, not a fixed rate. For a live stream, divide the sum of actual packet lengths by the elapsed time and count [rejected updates](measurement.md) separately. Set a per-packet limit if peak size matters.
-
-ANDC does not queue updates. If the application skips a late packet, the next one still decodes on its own. That restores the next sample, not an event that existed only in the skipped packet.
+At 60 updates per second, a 93 B packet every update costs 5,580 B/s (44.64 kbit/s) before transport overhead. This is an example, not a fixed rate. For a live stream, divide the sum of actual packet lengths by the elapsed time and count setter failures separately from [encoder rejections](measurement.md). Set a per-packet limit if peak size matters.
 
 ## Write at an offset {#write-at-an-offset}
 
@@ -89,7 +87,26 @@ public sealed class ChannelReader
 }
 ```
 
-Send `[0.5f]`, `null` and `Array.Empty<float>()` with sequence numbers 1, 2 and 3. Update 2 advances `Sequence` but keeps one level (`HasLevels == false`). Update 3 explicitly clears it (`HasLevels == true`). A failed read changes none of the public state.
+Put the classes in `ChannelWriter.cs` and `ChannelReader.cs`. Add this test at the end of [`ChannelLoopback.Start`](quickstart.md#run-a-round-trip), where `schema` is in scope.
+
+```csharp
+var writer = new ChannelWriter(schema);
+var reader = new ChannelReader(schema);
+var buffer = new byte[8 + schema.MaxPacketSize];
+var updates = new float[][] { new[] { 0.5f }, null, System.Array.Empty<float>() };
+for (int i = 0; i < updates.Length; i++)
+{
+    if (!writer.Write(i + 1, updates[i], buffer, 8, 100, out int length) ||
+        !reader.Read(buffer, 8, length))
+    {
+        Debug.LogError($"Update {i + 1} failed");
+        return;
+    }
+    Debug.Log($"{reader.Sequence}: {reader.HasLevels}, {reader.Levels.Length}");
+}
+```
+
+Expect `1: True, 1`, `2: False, 1`, then `3: True, 0`. An absent field retains the reader's copy. An empty field clears it. A rejected packet leaves all public state unchanged. `TrySetArray` itself rejects null; omission is a choice in `ChannelWriter`.
 
 Decoding checks the packet in scratch storage before swapping it into `received`. A failed decode leaves the last accepted frame intact. A successful decode **replaces** it, including the presence flags. To keep a missing field's previous value, maintain that state in the application.
 

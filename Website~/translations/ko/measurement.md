@@ -2,12 +2,18 @@
 
 ## 성공과 실패를 함께 측정하기 {#measure-accepted-and-rejected-updates}
 
-[첫 예제](quickstart.md)의 스키마를 사용합니다. 아래 `capture`는 같은 스키마로 만든 `ANDCFrame`에 입력값을 채워 순서대로 제공하는 컬렉션입니다. 실시간이라면 캡처 전에 분석기를 한 번 만들고 원본 프레임을 재사용하기 전에 `Measure`를 호출합니다.
+[`ChannelLoopback.Start`](quickstart.md#run-a-round-trip)에서 `levels`를 처음의 등간격 값으로 되돌리고 메서드 끝에 아래 코드를 넣습니다. 세 입력에 같은 `schema`와 160 B 한도를 씁니다.
 
 ```csharp
+var outlier = (float[])levels.Clone();
+outlier[0] = 1.5f;
 var stats = new ANDCAnalyzer(schema);
-foreach (var frame in capture)
-    stats.Measure(frame, budget: 160);
+foreach (var sample in new[] { new float[64], levels, outlier })
+{
+    if (!source.TrySet(0, 42) || !source.TrySetArray(1, sample))
+        throw new System.InvalidOperationException("Bad sample");
+    stats.Measure(source, budget: 160);
+}
 
 Debug.Log($"Accepted {stats.Frames}, rejected {stats.Rejected}");
 if (stats.Frames > 0)
@@ -17,6 +23,8 @@ if (stats.Frames > 0)
     Debug.Log($"Field 1: peak {stats[1].PeakError}, violations {stats[1].Violations}");
 }
 ```
+
+출력은 `Accepted 2, rejected 1`입니다. 33 B와 93 B의 평균은 63 B입니다. 285 B 패킷은 한도를 넘겨 평균에서 빠집니다.
 
 `Measure`는 압축과 복원을 추가로 실행합니다. 인코딩에 실패하면 false를 반환하고 `Rejected`를 증가시킵니다. 전송 시간, 다음 프레임을 기다린 시간, 셰이더 실행 시간은 측정하지 않습니다. 로그는 측정 후에 출력합니다. 내장 분석기는 새 기본 스트림을 사용합니다. `PoseSearch`별 차이를 비교하려면 각 설정으로 스트림을 직접 실행해 길이와 실패 횟수를 집계하세요.
 
@@ -33,8 +41,10 @@ if (stats.Frames > 0)
 
 학습에 쓰지 않은 입력을 같은 허용 오차와 바이트 제한으로 재생합니다. 디코더 타깃을 고정하고 모델이 없는 경우부터 측정한 뒤 모델을 넣어 반복합니다. 각 설정에는 새 스키마와 프레임이 필요합니다. 크기가 큰 프레임이 거부되면서 평균만 낮아질 수 있으므로 거부 횟수도 보고하세요.
 
-예를 들어 원본 260 B를 93 B로 보내면 64.23%를 절약합니다. 압축 배율은 2.80:1입니다. 33 B 상수 패킷만 예산에 들어간다면 평균 크기는 더 작아지지만 정작 움직이는 신호를 잃습니다.
+위 예제의 `Savings`는 `1 − (33 + 93) / (2 × 260) = 75.77%`입니다. 새 분석기로 한도를 300 B로 올려 다시 실행하면 세 패킷이 모두 통과합니다. 이때 절감률은 `1 − 411 / 780 = 47.31%`로 낮아지지만 누락된 입력은 없습니다.
 
 ## 예상과 다를 때 {#diagnose-unexpected-results}
+
+`Violations`가 0인데 `Rejected`가 늘면 `schema.MaxPacketSize`로 다시 실행합니다. 거부된 입력은 오차가 0인 게 아니라 측정 대상에서 빠진 것입니다.
 
 [증상별 문제 해결](troubleshooting.md) · [기록된 측정 결과](benchmarks.md)

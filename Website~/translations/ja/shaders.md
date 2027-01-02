@@ -1,12 +1,13 @@
 # シェーダーでのデコード
 
-標準パケットと Compact には `DecoderTarget.Gpu` と `ANDCData.cginc` を使えます。標準パケットでは `Portable` も選択できます。`Cpu` スキーマにはシェーダーから読み取れない逐次処理の圧縮モードが含まれる場合があります。
+標準と Compact のパケットは `Gpu` と `ANDCData.cginc` で読み取れます。標準では `Portable` も使えます。`Cpu` はシェーダーで読めないモードを選ぶ場合があります。専用の AND1/AND2 ポーズには[別のファイル](#dedicated-pose-format)を使います。
 
 ## レイアウトとパケットをバインドする {#bind-the-layout-and-packet}
 
-[最初の例](quickstart.md)のスキーマと **ANDC/Read Field** シェーダーを使用するマテリアルを用意します。テクスチャは最初に一度だけ作成します。計算した幅が `SystemInfo.maxTextureSize` 以下であることを確認してください。
+[`ChannelLoopback.Start`](quickstart.md#run-a-round-trip) の入力を元の等差列に戻します。CPU の結果を表示した直後に以下を追加し、浮動小数点のレンダーテクスチャに対応した Unity エディターで再生します。同じ `packet` を先頭から一度だけ読みます。
 
 ```csharp
+var material = new Material(Shader.Find("ANDC/Read Field"));
 var layout = ANDCShaderLayout.Create(schema);
 int width = (schema.MaxPacketSize + 3) / 4;
 var texture = new Texture2D(width, 1, TextureFormat.RGBA32, false, true)
@@ -17,19 +18,40 @@ var texture = new Texture2D(width, 1, TextureFormat.RGBA32, false, true)
 var upload = new byte[width * 4];
 material.SetTexture("_ANDCSchema", layout);
 material.SetTexture("_ANDCPacket", texture);
-```
 
-エンコードに成功したら、パケットとその**実際の長さ**を渡します。先頭の 4 バイトが最初のピクセルに RGBA 順で入ります。リニアカラーを使い、ミップマップとテクスチャ圧縮は無効にします。パディングはテクスチャを埋めるためのもので、パケットの長さには含めません。
-
-```csharp
 System.Buffer.BlockCopy(packet, 0, upload, 0, size);
 texture.LoadRawTextureData(upload);
 texture.Apply(false, false);
 material.SetInteger("_PacketBytes", size);
 material.SetInteger("_Field", 1);
+var target = RenderTexture.GetTemporary(64, 1, 0, RenderTextureFormat.ARGBFloat,
+    RenderTextureReadWrite.Linear);
+var pixels = new Texture2D(64, 1, TextureFormat.RGBAFloat, false, true);
+var previous = RenderTexture.active;
+try
+{
+    Graphics.Blit(null, target, material);
+    RenderTexture.active = target;
+    pixels.ReadPixels(new Rect(0, 0, 64, 1), 0, 0);
+    float gpuPeak = 0f;
+    for (int i = 0; i < 64; i++)
+        gpuPeak = Mathf.Max(gpuPeak, Mathf.Abs(pixels.GetPixel(i, 0).r - levels[i]));
+    Debug.Log($"GPU peak error {gpuPeak:F6}");
+}
+finally
+{
+    RenderTexture.active = previous;
+    RenderTexture.ReleaseTemporary(target);
+    Destroy(pixels);
+    Destroy(texture);
+    Destroy(layout);
+    Destroy(material);
+}
 ```
 
-このマテリアルで 64 × 1 の浮動小数点レンダーターゲットに Blit します。ピクセル x はフィールド 1 の要素 x を読むため、赤チャンネルは `x / 63` に近い値になります。`_PacketBytes = 0` を使えるのは、ヘッダーに長さが入っている標準レイアウトだけです。実行時に生成したテクスチャは終了時に破棄します。スキーマやモデルを変更したときはレイアウトを作り直してください。
+D3D11 の結果は `GPU peak error 0.001867` でした。ピクセル 0 は 0、63 は 1 です。すべて 0 ならフィールド 1 の有無と、容量ではなく `size` を渡したかを確認します。外部から受信した場合は先に `_Field` を −1 にして 1 × 1 に Blit します。赤が 1 ならヘッダーと CRC の検査に合格しています。`_Field` を 1 に戻し、64 × 1 にもう一度 Blit します。
+
+連続処理ではマテリアル、レイアウト、テクスチャを再利用します。ミップマップなしのリニア RGBA 順で転送し、パディングを除く長さを指定します。`_PacketBytes = 0` で長さを推定するのはサンプルシェーダーの標準パケットだけです。別のシェーダーで使う場合、毎回の `ReadPixels` は不要です。Player ではシリアライズされるマテリアル参照を使い、シェーダーをビルドに含めてください。
 
 ## HLSL で一つの要素を読み取る {#read-one-element-in-hlsl}
 
@@ -69,6 +91,8 @@ bool ReadLevel(uint byteCount, uint index, out float level)
 
 `CompactPose` ではなく**専用**の `ANDCCodec` と組み合わせます。インポートした `ANDCModel model` に対し次のバッファーを一度だけ用意します。
 
+`material` は **ANDC/Decode Pose** のマテリアルです。`hipsPosition` と `hipsRotation` は Hips のローカル値、`rotations` は[リグの例](poses.md#use-the-stream-directly)の `Quaternion[]` です。
+
 ```csharp
 var codec = new ANDCCodec(model);
 var bytes = new byte[model.PacketSize];
@@ -94,4 +118,4 @@ if (codec.TryEncode(hipsPosition, hipsRotation, rotations, bytes, out int used))
 }
 ```
 
-受信時はパディング前に完全性と長さを確認します。有効フラグがない、非有限の成分がある、回転がゼロの場合は正常なポーズを上書きしません。終了時に `output` を Release してから破棄し、`input` も破棄します。重みはモデルが所有します。[HLSL 関数](hlsl.md#pose)
+受信時はパディング前に完全性と長さを確認します。有効フラグがない、非有限の成分がある、四元数の全成分がゼロの場合は正常なポーズを上書きしません。終了時に `output` を Release してから破棄し、`input` も破棄します。重みはモデルが所有します。[HLSL 関数](hlsl.md#pose)

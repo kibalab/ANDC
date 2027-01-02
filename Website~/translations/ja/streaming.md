@@ -4,9 +4,7 @@
 
 ## リアルタイム配信の転送量を見積もる {#stream-budget}
 
-毎秒 60 回、毎回 93 B を送ると、転送層のオーバーヘッドを除いて 5,580 B/s（44.64 kbit/s）が必要です。これは計算例であり、固定レートではありません。実際の配信では送信したパケット長の合計を経過時間で割り、[エンコードに失敗した回数](measurement.md)も別に集計します。一時的に大きなパケットが発生すると困る場合は、パケットごとにバイト数を制限します。
-
-ANDC は更新をキューに蓄積しません。遅れて届いたパケットをアプリケーションが読み飛ばしても、次のパケットは単独で復元できます。ただし、読み飛ばしたパケットにしか含まれていない単発のイベントまでは復元できません。
+毎秒 60 回、毎回 93 B を送ると、転送層のオーバーヘッドを除いて 5,580 B/s（44.64 kbit/s）が必要です。これは計算例であり、固定レートではありません。実際の配信では送信したパケット長の合計を経過時間で割り、値の設定失敗と[エンコードの拒否](measurement.md)を別々に集計します。一時的に大きなパケットが発生すると困る場合は、パケットごとにバイト数を制限します。
 
 ## オフセットを指定して書き込む {#write-at-an-offset}
 
@@ -89,7 +87,26 @@ public sealed class ChannelReader
 }
 ```
 
-シーケンス 1、2、3 で `[0.5f]`、`null`、`Array.Empty<float>()` を順に送ってください。2 では `Sequence` が進み、レベルは 1 個のままです（`HasLevels == false`）。3 では空の配列でレベルを消去します（`HasLevels == true`）。読み取りに失敗しても公開状態は変わりません。
+二つのクラスを `ChannelWriter.cs` と `ChannelReader.cs` に分け、`schema` を作成した [`ChannelLoopback.Start`](quickstart.md#run-a-round-trip) の末尾に次のテストを追加します。
+
+```csharp
+var writer = new ChannelWriter(schema);
+var reader = new ChannelReader(schema);
+var buffer = new byte[8 + schema.MaxPacketSize];
+var updates = new float[][] { new[] { 0.5f }, null, System.Array.Empty<float>() };
+for (int i = 0; i < updates.Length; i++)
+{
+    if (!writer.Write(i + 1, updates[i], buffer, 8, 100, out int length) ||
+        !reader.Read(buffer, 8, length))
+    {
+        Debug.LogError($"Update {i + 1} failed");
+        return;
+    }
+    Debug.Log($"{reader.Sequence}: {reader.HasLevels}, {reader.Levels.Length}");
+}
+```
+
+出力は `1: True, 1` → `2: False, 1` → `3: True, 0` です。省略時はリーダーにコピーした値が残り、空の配列を受け取ると消えます。読み取り失敗時は公開状態が変わりません。null を省略と解釈するのは `ChannelWriter` であり、`TrySetArray` 自体は null を拒否します。
 
 デコーダーは作業領域でパケットを検査し、成功した場合だけ `received` と内部の保存領域を入れ替えます。失敗時には最後に受理したフレームが残ります。成功時はフィールドの有無を含めて**全体を置き換えます**。省略されたフィールドの直前の値を保持したい場合は、アプリケーションで管理してください。
 
