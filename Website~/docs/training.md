@@ -32,6 +32,18 @@ var schema = new ANDCSchema(DecoderTarget.Gpu, field);
 
 The input width must match the field. A 128-column model can represent 128 floats or 64 two-component vectors with the same lane order. A shorter standard array bypasses prediction. The deployed encoder checks the field's `tolerance`, not the trainer's `--tolerance`.
 
+## Fit repeated channels {#channel-selection}
+
+Use `--method channels` for repeated lighting cues or correlated expression controls. It is a linear predictor, not a neural network. It selects input channels that reduce correction bytes and predicts each output from one selected channel or a frequent value. Continuous fades may compress better with the default neural trainer. Compare both against packing on the same held-out recording.
+
+```sh
+python Packages/com.kibalab.andc/Tools~/train_vectors.py cues.csv CueChannels.andc --method channels --test unseen.csv --bytes 36 --tolerance 0.002
+```
+
+Use a separate headerless CSV or numeric `.npy` file with 4–256 columns in [0,1] for each split. Keep the same channel order. Fitting samples up to 4,096 training rows; evaluation never changes the weights. Use at least two training rows. The CPU trainer expects 8-bit precision (1/510 ≤ tolerance < 1/254). The latent limit is 8–132 B in increments of four, not a packet limit. For example, the model may select 16 inputs and use 20 latent bytes under a 36 B limit.
+
+Import the result like any numeric ANDV, enable **Quantize Corrections** on the model, and use Bounded Compact with the same range and tolerance. The printed Compact/2 sizes include 13 B of overhead and estimated packing fallbacks. Verify with [Profile Analyzer](#profile-analyzer); floating-point rounding can affect the choice. For `N` normalized components budget 13 + N bytes for packing, before outer framing. Use your own licensed recordings for training and distribution.
+
 ## Compare profiles in Unity {#profile-analyzer}
 
 Open **ANDC > Profile Analyzer**. Use a recording you did not train on. Select Humanoid clips with their rig and sample rate, a matching `.andcposes` file, or a headerless CSV of fixed-width 0..1 controls. Pose recordings contain local joint rotations only. Analysis uses constant hips (position 0,1,0 and identity rotation), not measured root movement.

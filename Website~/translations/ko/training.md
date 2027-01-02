@@ -32,6 +32,18 @@ var schema = new ANDCSchema(DecoderTarget.Gpu, field);
 
 필드와 모델의 입력 차원이 일치해야 합니다. 128열 모델은 성분 순서가 같으면 실수 128개 또는 2차원 벡터 64개에 대응합니다. 표준 패킷에서 짧은 배열은 예측을 건너뜁니다. 배포된 인코더의 검사 기준은 학습 시 `--tolerance`가 아니라 런타임 필드의 `tolerance`입니다.
 
+## 반복 채널 학습 {#channel-selection}
+
+반복 조명 큐나 서로 연관된 표정 제어에는 `--method channels`를 시험하세요. 신경망이 아닌 선형 예측기입니다. 보정 바이트가 줄어드는 입력 채널을 고르고 각 출력을 선택한 채널 하나 또는 자주 등장하는 값으로 예측합니다. 연속 페이드는 기본 신경망이 더 유리할 수 있습니다. 같은 미학습 녹화에서 두 방식과 일반 패킹을 비교하세요.
+
+```sh
+python Packages/com.kibalab.andc/Tools~/train_vectors.py cues.csv CueChannels.andc --method channels --test unseen.csv --bytes 36 --tolerance 0.002
+```
+
+학습과 평가에는 각각 독립된 헤더 없는 CSV 또는 숫자 `.npy`를 쓰세요. 4~256열, 0~1 범위, 동일한 채널 순서가 필요합니다. 학습은 2행 이상이어야 하며 최대 4,096행을 표본으로 사용합니다. 평가 자료는 가중치에 반영하지 않습니다. CPU 전용이며 8비트 정밀도(1/510 ≤ 허용 오차 < 1/254)용입니다. 4B 단위의 8~132B 한도는 잠재값 한도이지 패킷 한도가 아닙니다. 예를 들어 36B 안에서 16채널을 골라 20B만 쓸 수 있습니다.
+
+숫자 ANDV로 임포트하고 모델의 **Quantize Corrections**를 켜세요. Bounded Compact에서 같은 범위와 오차를 지정합니다. 출력하는 Compact/2 예상 크기는 13B 오버헤드와 전체 패킹 전환을 포함합니다. 반올림에 따라 선택이 달라질 수 있으므로 [Profile Analyzer](#profile-analyzer)로 확인하세요. 정규화된 성분이 N개라면 패킹용 13 + N바이트에 외부 프레이밍을 더해 예산을 잡으세요. 학습과 배포 권한이 있는 녹화만 사용하세요.
+
 ## Unity에서 프로필 비교 {#profile-analyzer}
 
 **ANDC > Profile Analyzer**에서 학습에 쓰지 않은 녹화를 선택합니다. 리그와 샘플링 주파수를 지정한 Humanoid 클립, 관절 순서가 같은 `.andcposes`, 또는 헤더 없이 매 행의 열 수가 일정한 0~1 제어값 CSV를 사용하세요. 포즈 녹화에는 관절의 로컬 회전만 있습니다. 분석은 실제 루트 이동 대신 Hips 위치 (0,1,0)과 단위 회전을 사용합니다.
