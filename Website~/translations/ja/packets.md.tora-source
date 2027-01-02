@@ -1,4 +1,4 @@
-Tora translation review v1 63389956bf6af93a9178d75d5950d4f7353aba06a11889766efdca970e4ecb85
+Tora translation review v1 74fb55dde99bdf25e093730f4a3c16513fee1280aba59457efe106542a4e9bd4
 # Binary layouts
 
 All byte offsets start at zero. Multi-byte numbers are little-endian; bit fields are packed least-significant bit first. The endpoints agree on the layout out of band. A file magic such as `AND2` identifies a model, not a standard data packet.
@@ -69,6 +69,19 @@ Both variants have an 8 B fingerprint and a trailing 4 B CRC32. Neither contains
 | Compact/1 | Fixed slots; optionally a final model latent and four-byte joint corrections |
 | Compact/2 | One control byte, fixed slots and one required final model array or its fallback |
 
-For Compact/2, test special controls first: 16 means packed array, 20 raw array, 24 raw fixed fields and raw array. For predicted rotations, bit 7 adds an absolute joint mask and replacement values; bits 6–5 select the schedule; bit 4 is clear; bits 3 and 2 select masked and narrow corrections; bits 1–0 count saved exponent bytes. Absolute replacements cannot use narrow corrections. A predicted numeric block uses control 0.
+For Compact/2, test special controls first: 16 means packed array, 20 raw array, 24 raw fixed fields and raw array. For predicted rotations, bit 7 adds an absolute joint mask and replacement values; bits 6–5 select the schedule; bit 4 is clear; bits 3 and 2 select masked and narrow corrections; bits 1–0 count saved exponent bytes. Absolute replacements cannot use narrow corrections.
+
+### Optional quantized corrections {#numeric-corrections}
+
+Update CPU decoders and rebuild GPU shaders **before enabling** this option. Enable **Quantize Corrections** on the numeric ANDV importer or set `stream.QuantizeCorrections = true` on the sender. The default is off. Older readers reject control 28. New readers accept both forms without changing weights or the schema fingerprint.
+
+Compact/2 byte 8 selects the representation. After the fixed fields and latent, control 0 carries zero or more `index:u16le, value:f32le` records. Control 28 (`0x1C`) carries one or more of the following records, ending immediately before the four-byte CRC:
+
+| Total scalar components | Index | Absolute value |
+| --- | --- | --- |
+| 1–256 | u8 | u8 |
+| 257–1,024 | u16le | u8 |
+
+Indices count scalar components from zero, including vector axes, and strictly increase. Reconstruct each code as `min + code * ((max - min) / 255)`. This mode applies only to bounded numeric arrays with at most eight bits of packed precision, not rotations. The encoder verifies every replacement and falls back if one fails or packing is smaller. For 128 floats and a 12 B latent with no fixed fields, five corrections cost 35 B instead of 55 B. Dense packing still takes 141 B.
 
 The schema distinguishes versions. Do not guess a layout from the first byte. For residual token packing, exponent recovery and the canonical fingerprint, see the [bit-level specification](https://github.com/kibalab/ANDC/blob/main/Packages/com.kibalab.andc/Documentation~/Data.md) and [schema implementation](https://github.com/kibalab/ANDC/blob/v0.2.1/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs).

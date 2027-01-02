@@ -436,10 +436,29 @@ Little endian, low bits first, no inter-frame state. Schema domain
 For the .25 degree pose preset F = 19 (Hips xyz at 9..20 and rotation at
 21..27). Control 16 selects packed values, 20 raw array, 24 raw fixed
 fields plus raw array (booleans remain one bit). In the last case F uses
-raw widths. Otherwise bit 7 selects absolute joints, bit 4 is zero, bits 6..5 are profile,
+raw widths. For predicted rotations bit 7 selects absolute joints, bit 4 is zero, bits 6..5 are profile,
 bit 3 selects mask, bit 2 narrow correction, bits 1..0 scale savings S.
 Numeric neural arrays use control 0 and standard neural data followed by
 sorted uint16 index + float32 replacement pairs until CRC.
+
+An optional numeric Compact/2 extension uses control 28 (0x1C). Upgrade CPU
+readers and GPU shaders before enabling Quantize Corrections on a numeric ANDV
+importer or assigning `stream.QuantizeCorrections = true`. The option affects
+encoding only, is off by default and does not change the fingerprint. Legacy
+readers reject this control. The latent is unchanged. From the latent end to
+the CRC, read one or more records of:
+
+| Number of scalar components N | Record |
+| --- | --- |
+| 1..256 | uint8 index, uint8 value |
+| 257..1024 | little-endian uint16 index, uint8 value |
+
+Only use this on a non-rotation model with packed width at most 8 bits.
+The index addresses a flattened component in [0,N) and must strictly increase.
+Decode the absolute replacement as `minimum + value * ((maximum - minimum) / 255)`.
+The encoder checks every replacement against the original tolerance, retaining
+the old representation if any component fails. The latent and records must
+fit within the packed array size. Partial records are invalid.
 
 Rotation profiles 0..3 are Standard, Compact, Lean, Fine. Standard uses
 the original 4-byte-aligned latent size. Compact reduces the last eight
