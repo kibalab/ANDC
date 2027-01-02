@@ -13,6 +13,6 @@ Use ANDC when a receiver needs **the latest state**, such as 128 dimmer levels, 
 
 ## Choose a starting point {#choose}
 
-1. Group values that change together. One Boolean alone needs 21 B in a standard packet. Already compressed or random bytes may also grow. Start with the [model-free example](quickstart.md).
-2. Keep IDs exact. Specify acceptable error in application units, then select the [target](schema.md) for the least capable reader. Choose Gpu if a shader needs the predictor.
-3. Consider training only if channels are correlated **within each update**. Compare the same held-out data with and without the predictor. Check [peak size, rejections and CPU time](benchmarks.md), not just average savings.
+A standard packet with one Boolean takes 21 B. With 32 separate Boolean fields it takes 24 B: 20 B of framing and 4 B of bits if all are present. Group values that arrive together. Do not delay an urgent update just to fill a packet.
+
+Keep IDs lossless. Set tolerances in the units you transmit. Choose [Gpu](schema.md) for a shader that needs a predictor. Train only if the channels are related **within one update**. Compare [peak size, rejections and CPU time](measurement.md) on the same recording with and without the model.

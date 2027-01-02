@@ -1,14 +1,8 @@
 # Adaptive Neural Data Compression
 
-ANDC is a compression model designed for **real-time data streaming**. It encodes each update of a motion capture rig, a bank of control channels or a set of sensor readings as an independent packet. If a packet is lost, the receiver can decode the next one without waiting for a keyframe.
+ANDC is a Unity library for encoding a set of values into one packet per update. A packet can contain exact IDs, sensor readings with an error limit and joint rotations. The library does not send packets or schedule playback.
 
-The Unity library (0.3.0) supports exact values, bounded error and adjustable precision. Start without trained weights. For correlated channels, you can add a learned predictor and measure whether it reduces the packet size. Your application handles transport, ordering and playback timing.
-
-Start with the [first packet](quickstart.md). It takes 64 floating-point channels and a sequence number through the C# encoder and decoder. No training data or weights are needed.
-
-[When to use ANDC](why.md) · [How it works](architecture.md) · [C# API](csharp.md) · [HLSL API](hlsl.md)
-
-In the first example, 260 B becomes 93 B for a ramp, but **285 B** with one out-of-range value. Check [benchmarks](benchmarks.md) and [troubleshooting](troubleshooting.md) before choosing a budget.
+[Encode your first packet](quickstart.md) with ANDC 0.3.0. The example needs no trained model. It stores a sequence number and 64 levels in **93 bytes**. Change just one level and the packet can take **285 bytes**.
 
 ## Choose a path {#choose-a-path}
 
@@ -25,20 +19,8 @@ In the first example, 260 B becomes 93 B for a ramp, but **285 B** with one out-
 
 ## What goes on the wire? {#what-goes-on-the-wire}
 
-```mermaid
-flowchart TD
-    Config["Config"] --> Encode["Encode"]
-    Input["Input"] --> Encode
-    Encode --> Packet["Packet bytes"]
-    Packet --> Decode["Decode"]
-    Config --> Decode
-    Decode --> Output["Restored values"]
-```
+Both endpoints need the same ordered schema and, if used, the same model. Each packet carries an identifier, not a copy of the schema or weights. Losing a packet does not prevent decoding the next one. See [when that matters](why.md) and [how the decoder chooses a layout](architecture.md).
 
-Share the ordered schema and optional model once. Only the packet bytes travel with each update.
-
-Standard and Compact packets identify a shared schema by fingerprint. Dedicated AND1/AND2 packets identify a model instead. C# decodes to a frame; shaders can read individual fields from a packet texture.
-
-A model is optional for standard packets. The encoder can pack a block without running a predictor, even when one is assigned. It is the field's **policy** that decides which errors are acceptable.
+[C# API](csharp.md) · [HLSL API](hlsl.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](troubleshooting.md)
 
 [Repository](https://github.com/kibalab/ANDC) · [Release 0.3.0](https://github.com/kibalab/ANDC/releases/tag/v0.3.0)

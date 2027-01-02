@@ -14,7 +14,7 @@ The runtime requires Unity's animation module and a little-endian host. If your 
 
 ## Run a round trip {#run-a-round-trip}
 
-Create `ChannelLoopback.cs`, attach the component to an active GameObject and enter Play Mode. The two fields use different policies: the sequence is exact and each level may differ by up to 0.002 on a scale from 0 to 1.
+Create `Assets/ChannelLoopback.cs` with the full code below. After Unity compiles it, attach `ChannelLoopback` to an active GameObject and enter Play Mode. The two fields use different policies: the sequence is exact and each level may differ by up to 0.002 on a scale from 0 to 1.
 
 ```csharp
 using K13A.ANDC;
@@ -59,10 +59,16 @@ public sealed class ChannelLoopback : MonoBehaviour
 }
 ```
 
-The Console should report `Sequence 42: 93 B` and a peak error below 0.002. `B` means bytes. The 260 B source contains four bytes for the sequence number and 256 for the levels. The [packet breakdown](packets.md) accounts for the remaining overhead.
+Look for this line in the Console:
+
+```text
+Sequence 42: 93 B, peak error 0.001867
+```
+
+The sequence uses 4 bytes and the levels use 256 before encoding. The [93 B packet](packets.md#trace-the-93-b-example) includes the header and CRC.
 
 ## Change the input {#change-the-input}
 
-Remove the loop that initializes the levels. The 64 zeros now form a constant block. Then restore the loop and set `levels[0] = 1.5f;` after it. The same schema now needs an exact representation for this out-of-range block. See [why the encoder changes modes](compression.md).
+Stop Play Mode between tests. Remove the loop that fills `levels` and run again: the 64 zeros take **33 B** including the sequence and framing. Restore the loop and insert `levels[0] = 1.5f;` immediately after it. Expect **285 B**. The value exceeds the default range, so the encoder stores [the whole array as raw floats](compression.md).
 
-For a continuous example, import **Data Loopback** from the package's **Samples** tab. Add `ANDCDataLoopback` to a GameObject, assign two different transforms with matching parent spaces, and move the source in Play Mode. The destination follows its local transform. The component's **Measure Next 300 Frames** action performs extra work; use it for [analysis](measurement.md), not production timing.
+For a continuous test, import **Data Loopback** under **Package Manager > ANDC > Samples**. Add `ANDCDataLoopback` to a GameObject. Assign two different transforms with matching parent spaces to **Source** and **Destination**. Move and rotate the source in Play Mode. The destination copies the source's local position and rotation; scale stays unchanged. To [measure](measurement.md), choose **Measure Next 300 Frames** from the component menu during playback. This runs a second encode and decode per update.
