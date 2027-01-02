@@ -12,9 +12,9 @@ flowchart TD
     Decode --> Prediction["예측값"]
 ```
 
-1. 수치는 학습 순서대로 넣습니다. 회전은 관절별 기준에 대한 상대 쿼터니언 `(v,w)` 중 `w >= 0`인 표현을 택해 `4v / (1+w)`로 바꿉니다. 관절마다 특징 3개가 됩니다. 기준에서 180° 가까이 회전하면 표현이 불연속적으로 바뀔 수 있습니다.
+1. 수치는 학습 순서대로 넣습니다. 회전은 관절마다 `Quaternion.Inverse(reference) * localRotation.normalized`를 계산합니다. 상대 쿼터니언 `(v,w)` 중 `w >= 0`인 표현을 택해 `4v / (1+w)`로 바꿉니다. 관절마다 특징 3개가 됩니다. 기준에서 180° 가까이 회전하면 표현이 불연속적으로 바뀔 수 있습니다.
 2. 아핀 변환으로 잠재 값 K개를 얻습니다. AND2·ANDV는 4개마다 비트 수(2~12)를, 최대 16개마다 스케일을 공유합니다. 비트 수는 모델에 있고 지수는 매번 전송합니다. AND1은 tanh 출력을 바이트로 양자화합니다.
-3. 디코더는 `z`와 원소별 제곱을 조합합니다. 선형 모델의 제곱 항은 모두 0이라 계산을 건너뜁니다. 인코더는 **양자화 후** 복원값을 평가합니다. 보정 추가·대체 전송·거부 여부는 [패킷 정책](architecture.md#formats)이 결정합니다. 학습 손실만으로 오차 상한을 보장할 수는 없습니다.
+3. 디코더는 `z`와 원소별 제곱을 조합합니다. 선형 모델의 제곱 항은 모두 0이라 해당 계산을 생략할 수 있습니다. 인코더는 **양자화 후** 복원값을 평가합니다. 보정 추가·대체 전송·거부 여부는 [패킷 정책](architecture.md#formats)이 결정합니다. 학습 손실만으로 오차 상한을 보장할 수는 없습니다.
 
 ## 바이너리 배치 {#files}
 
@@ -74,6 +74,10 @@ ANDV, AND1, AND2 모두 인코더 행렬 다음에 디코더 행렬을 저장합
 
 단일 Compact/2 스키마에 `WithAlternatives`로 형태와 의미가 같은 다른 모델을 1~3개 추가합니다. 채널과 관절 순서는 직접 확인하세요. 양쪽에 모든 후보가 필요합니다. GPU 레이아웃을 다시 만들고 같은 버전의 셰이더 인클루드를 사용하세요.
 
+`primary`, `second`, `third`는 서로 다른 AND2 에셋(`ANDCModel`)입니다. `using K13A.ANDC;`와 `using UnityEngine;`를 추가하고 한 번 초기화합니다. CPU에서만 읽을 때는 마지막 줄을 생략하고, 레이아웃 텍스처를 만들었다면 종료 시 파괴하세요.
+
+첫 모델의 기준 포즈를 256 B 한도로 보냅니다. 양쪽 후보 순서가 같으므로 로그의 두 인덱스가 일치해야 합니다.
+
 ```csharp
 var schema = ANDCSchema.BoundedPose(primary.VectorModel, .25f)
     .WithAlternatives(second.VectorModel, third.VectorModel);
@@ -81,12 +85,25 @@ var tx = new ANDCStream(schema) { SelectionInterval = 30 };
 var rx = new ANDCStream(schema);
 var input = new ANDCFrame(schema);
 var output = new ANDCFrame(schema);
+var joints = new Quaternion[primary.JointCount];
+for (int i = 0; i < joints.Length; i++)
+    joints[i] = primary.Reference(i);
+
+var packet = new byte[256];
+if (!input.TrySet(0, Vector3.up) ||
+    !input.TrySet(1, Quaternion.identity) ||
+    !input.TrySetArray(2, joints) ||
+    !tx.TryEncode(input, packet, 0, packet.Length, out int size) ||
+    !rx.TryDecode(packet, size, output))
+    throw new System.InvalidOperationException("Pose round trip failed");
+
+Debug.Log($"Candidate {tx.LastCandidate} -> {rx.LastCandidate}, {size} B");
 var layout = ANDCShaderLayout.Create(schema);
 ```
 
-기본 간격 1은 예산에 맞는 인코딩 중 가장 작은 것을 고릅니다. 크기가 같으면 앞의 모델을 택합니다. 간격을 늘리면 선택한 모델을 재사용하되 예산을 넘기면 즉시 다시 고릅니다. CPU 비용은 줄지만 최대 크기가 커질 수 있습니다. 실제 상한은 `TryEncode`로 지정하세요. 모든 후보의 초기 `QuantizeCorrections` 설정은 첫 번째 모델을 따릅니다.
+기본 간격 1은 예산에 맞는 인코딩 중 가장 작은 것을 고릅니다. 크기가 같으면 앞의 모델을 택합니다. 간격을 늘리면 선택한 모델을 재사용하되 예산을 넘기면 즉시 다시 고릅니다. CPU 비용을 줄일 수 있지만 최대 크기가 커질 수 있습니다. 실제 상한은 `TryEncode`로 지정하세요. 모든 후보의 초기 `QuantizeCorrections` 설정은 첫 번째 모델을 따릅니다.
 
-`LastCandidate`는 성공 후 해당 환경에서 선택된 0부터 시작하는 인덱스입니다. `schema.Candidate(i).Fingerprint`는 해당 후보, `schema.Fingerprint`는 첫 번째 모델의 지문입니다. 추가 식별 바이트나 이전 패킷 없이 지문으로 구분하므로 수신 측 목록 순서는 달라도 됩니다. 단일 모델 수신기는 다른 모델의 패킷을 읽지 못합니다.
+`LastCandidate`는 성공 후 해당 환경에서 선택된 0부터 시작하는 인덱스입니다. `schema.Candidate(i).Fingerprint`는 해당 후보 스키마, `schema.Fingerprint`는 첫 번째 스키마의 지문입니다. 추가 식별 바이트나 이전 패킷 없이 지문으로 구분하므로 수신 측 목록 순서는 달라도 됩니다. 단일 모델 수신기는 다른 모델의 패킷을 읽지 못합니다.
 
 ## Unity API {#unity}
 

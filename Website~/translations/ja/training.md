@@ -1,24 +1,50 @@
 # データの準備とモデルの学習
 
-複数のチャンネルが連動して変化し、モデルなしの[基準値](measurement.md)からさらに圧縮したい場合に学習を検討します。ほぼ一定のフィールドはすでに小さく保存できます。学習データにまったく変化がないと、ベクトル学習ツールは入力を受け付けません。
+**バージョン:** [0.3.0](quickstart.md) にはニューラルベクトルとポーズの学習ツールが含まれます。以下のチャンネル選択と Profile Analyzer には[ソース c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff) が必要です。全例を試すにはこのソースを書き込み可能な新規フォルダーに展開し、`Packages/` が見えるルートで実行します。Unity のパッケージキャッシュでは実行しないでください。同名の CSV とモデルを上書きします。
 
-以下のコマンドはリポジトリのルートで実行します。パッケージを展開して使う場合はパスを読み替えてください。独立した Python 環境に NumPy と PyTorch をインストールします。検証時の学習環境は CPU、Python 3.10、NumPy 1.26.4、PyTorch 2.11.0 です。ランタイムには Python も学習済みの重みも含まれません。
+別の Unity プロジェクトで **Add package from git URL** から以下のソース版をインストールします。0.3.0 と二重に入れないでください。
+
+```text
+https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
+```
+
+Python 3.10 の仮想環境を有効にし、CPU で検証したバージョンの NumPy と PyTorch をインストールします。
+
+```sh
+python -m pip install numpy==1.26.4 torch==2.11.0
+python -c "import numpy, torch; print(numpy.__version__, torch.__version__)"
+```
+
+出力の先頭が `1.26.4 2.11.0` であることを確認してください。PyTorch のビルドによっては `+cpu` や `+cu128` などの接尾辞が付きます。
 
 ## ベクトルブロックの学習 {#learn-a-vector-block}
 
-1. 更新 1 回分を 1 行に記録します。学習、評価、実運用で列の順番、スケール、単位をそろえます。例えば正規化済みの制御値が 128 個なら、128 列で記録します。
-2. ヘッダーなしの CSV または 2 次元の `.npy` 配列として保存します。1 行に必要な成分数は 4〜1,024 で、すべて有限値でなければなりません。滑らかに変化する一連のデータを 1 行おきに分割せず、評価用に別の収録データを残しておきます。
-3. 学習を実行し、評価用データに対する推定結果を確認します。
+ヘッダーなしの CSV または 2 次元の数値 `.npy` を使います。1 行は 1 回の更新で、有限な値が 4～1,024 個必要です。二つの記録で列順と単位をそろえます。ニューラルモデルの学習には時間とともに変化する値が必要です。
+
+動作確認用にリポジトリのルートに `make_levels.py` を作ります。相関を明確にするため、1 行内で 8 個の制御値を 16 回繰り返します。性能評価には、この合成入力ではなく独立した二つの記録を使ってください。
+
+```python
+import numpy as np
+
+for split, seed in (("train", 13), ("holdout", 29)):
+    rng = np.random.default_rng(seed)
+    rows = rng.random((256, 8))
+    levels = np.tile(rows, (1, 16))
+    np.savetxt(split + ".csv", levels, delimiter=",", fmt="%.7f")
+```
 
 ```sh
+python make_levels.py
 python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv Levels.andc --test holdout.csv --bytes 32 --tolerance 0.002
 ```
 
-`--bytes` はパケット全体ではなく潜在表現のバイト数を指定します。4〜200 の 4 の倍数を指定してください。`--rank` は 4〜128 の 4 の倍数です。xyzw 順の単位クォータニオンの組や、構成の一致する `.andcposes` ファイルには `--rotations` を使います。この場合、許容誤差の単位は度です。
+`Levels.andc` が生成され、`ANDV inputs=128` と `frames=256` が表示されます。推定値は別の表現に切り替える前のブロック本体で、パケット全体ではありません。
+
+`--bytes` はパケット全体ではなく潜在表現のバイト数の上限を指定します。4〜200 の 4 の倍数を指定してください。`--rank` は 4〜128 の 4 の倍数です。xyzw 順の単位クォータニオンの組や、構成の一致する `.andcposes` ファイルには `--rotations` を使います。この場合、許容誤差の単位は度です。
 
 回転の学習には **1 行につき最低 2 個の回転**が必要です。4 列ずつ組にした 8～1,024 列のデータか、対応する関節が 2 個以上ある `.andcposes` ファイルを使います。回転 1 個では特徴量が 3 個しかなく、潜在ベクトルの最小幅 4 に届きません。1 関節なら学習せずに `Quaternion` フィールドを使ってください。
 
-`Levels.andc` を `Assets` にコピーします。ヘッダーが `ANDV` なら `ANDCVectorModel` としてインポートされます。次の例では、このアセットを `levelsModel` に指定します。
+`Levels.andc` を `Assets` にコピーします。ヘッダーが `ANDV` なら `ANDCVectorModel` としてインポートされます。`using K13A.ANDC;` と `using UnityEngine;` を追加し、`MonoBehaviour` に `public ANDCVectorModel levelsModel;` を宣言します。GameObject に取り付け、インスペクターの **Levels Model** にアセットを割り当てます。次のコードは `Start()` 内に置きます。
 
 ```csharp
 var field = new ANDCField("levels", FieldType.Float32Array, 128)
@@ -34,27 +60,40 @@ var schema = new ANDCSchema(DecoderTarget.Gpu, field);
 
 ## 反復チャンネルの学習 {#channel-selection}
 
-繰り返す照明キューや関連する表情制御には `--method channels` を試します。ニューラルネットではなく線形予測器です。補正バイトが減る入力チャンネルを選び、各出力を選択した 1 チャンネルまたは頻出値から予測します。連続フェードには既定のニューラル方式が有利な場合があります。同じ未学習の記録で両方式と通常のパッキングを比較してください。
+**ソース版のみ。** 上の `train.csv` と `holdout.csv` を使います。この線形予測器は各出力を選択した 1 チャンネルまたは頻出値で表します。照明キューの繰り返しで試し、連続フェードでは同じ評価データでニューラルモデルと比較します。
 
 ```sh
-python Packages/com.kibalab.andc/Tools~/train_vectors.py cues.csv CueChannels.andc --method channels --test unseen.csv --bytes 36 --tolerance 0.002
+python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv CueChannels.andc --method channels --test holdout.csv --bytes 36 --tolerance 0.002
 ```
 
-学習用と評価用に別々のヘッダーなし CSV または数値 `.npy` を用意します。4～256 列、範囲 0～1、同じチャンネル順で記録します。学習には 2 行以上が必要で、最大 4,096 行を抽出します。評価用データは重みに反映しません。CPU 専用、8 ビット精度（1/510 ≤ 許容誤差 < 1/254）が対象です。4 B 刻みの 8～132 B は潜在値の上限で、パケット上限ではありません。例えば 36 B の範囲で 16 チャンネルを選び 20 B だけ使う場合があります。
+0～1 の 4～256 列、学習用に 2 行以上、CPU、`1/510 ≤ tolerance < 1/254` が条件です。学習には最大 4,096 行を抽出します。4 B 刻みの 8～132 B の上限は潜在値だけに適用されます。この例は 8 チャンネルを選択し、潜在値 12 B と Compact/2 の共通部分 13 B を合わせた推定値は **25 B** です。固定フィールドなしで 128 個すべてをパックすると 141 B です。
 
-数値 ANDV として読み込み、モデルの **Quantize Corrections** を有効にし、Bounded Compact で同じ範囲と誤差を指定します。表示する Compact/2 推定値は 13 B の付加分と全体パッキングへの切り替えを含みます。丸めで選択が変わるため [Profile Analyzer](#profile-analyzer) で確認します。正規化された N 成分ならパッキング用に 13 + N バイトと外部フレーミングを確保します。学習と配布の権利がある記録だけを使ってください。
+同じ手順で `CueChannels.andc` を読み込み、`public ANDCVectorModel cueModel;` に割り当てます。標準スキーマの代わりに Compact/2 を使う場合は `Start()` の中を次のコードに置き換えます。Q8 は数値の補正値だけに適用されます。全受信側に[制御値 28](packets.md#numeric-corrections)の対応が必要です。
+
+```csharp
+var controls = new ANDCField("controls", FieldType.Float32Array, 128)
+{
+    policy = CompressionPolicy.ErrorBounded,
+    tolerance = 0.002f,
+    model = cueModel
+};
+var compact = ANDCSchema.BoundedCompact(DecoderTarget.Gpu, controls);
+var sender = new ANDCStream(compact) { QuantizeCorrections = true };
+```
 
 ## Unity でプロファイルを比較する {#profile-analyzer}
 
-**ANDC > Profile Analyzer** で学習に使っていない記録を選びます。リグとサンプルレートを指定した Humanoid クリップ、関節順が一致する `.andcposes`、または各行の列数が同じ 0～1 の制御値 CSV（ヘッダーなし）を使います。ポーズ記録は関節のローカル回転のみです。実際のルート移動の代わりに Hips の位置 (0,1,0) と単位回転を使います。
+二つの数値モデルをインポートします。再生を止めて **ANDC > Profile Analyzer** から **Control Csv** を選び、`holdout.csv` を開きます。**Models** に `Levels`、`CueChannels` の順で指定します。**Selection interval** を 30、**Max Error** を 0.002、**Packet limit (B)** を 0 にし、**Quantize Corrections** を有効にして **Analyze** を押します。
 
-互換モデルを最大 4 個まで選ぶと個別とグループで比較します。先頭が基本モデルです。制御値では学習なしのパッキングも比較します。選択間隔と数値 Q8 を送信側に合わせます。**Packet Limit** は ANDC のみの上限です。0 はスキーマ最大値です。任意のフレーミング設定では比較用の追加バイトやポーズ再試行を指定できますが、他の通信は再現しません。
+生成した 256 行はすべて許容誤差内で復元できました。平均サイズは CueChannels が 25 B、Levels が 29 B、グループが 25 B、Packed が 106 B でした。**Packed** はパレットも選べるモデルなしの標準エンコーダーです。二つの学習済みモデルは Compact/2 を使うため、重みだけの差を測った結果ではありません。
 
-**Analyze** で受理した全パケットを復号し、成分ごとの絶対誤差または角度の上限を確認します。違反のない結果のうち拒否数、P99、最大、平均サイズの順で比較し、全件を受理して平均サイズが減った場合のみ推奨します。パーセンタイルと削減率は受理した標本が対象です。エディター CPU 時間に入力読み込み、描画、通信遅延は含みません。**Export CSV** でパケット、追加分、基準のバイト数を分けて出力できます。導入前に別の記録でも試してください。
+最大 4 モデルを個別にテストし、2 個以上ならグループでも比較します。上限 0 は各スキーマの最大サイズで、外部フレーミングは上限に含みません。誤差違反がない設定を優先し、拒否数、P99、最大、平均サイズの順で比較します。サイズ統計は成功分だけです。**Export CSV** でパケット、フレーミング、比較元のバイト数を確認できます。
+
+Humanoid クリップや `.andcposes` ではリグと関節順が同じモデルを比較します。Hips の位置は (0,1,0)、回転は単位回転で固定され、実際のルート移動とレンダリング負荷は測りません。
 
 ## ヒューマノイドポーズの学習 {#learn-a-humanoid-pose}
 
-**ANDC > Export Training Poses** で Humanoid の Animator と代表的なクリップを指定します。`train.andcposes` を保存し、同じリグの別のクリップを `holdout.andcposes` に書き出します。`ANDP` の各行には Hips 以外の関節のローカル回転が決められた順序で入ります。Hips とルートモーションは学習対象ではありません。
+**ANDC > Export Training Poses** で Humanoid の Animator と代表的なクリップを指定します。リポジトリのルートに `train.andcposes` を保存し、同じリグの別のクリップを `holdout.andcposes` に書き出します。`ANDP` の各行には Hips 以外の関節のローカル回転が決められた順序で入ります。Hips とルートモーションは学習対象ではありません。
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train.py train.andcposes Performer.andc --test holdout.andcposes --packet-bytes 128 --corrections 1 --linear
