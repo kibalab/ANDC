@@ -83,4 +83,4 @@ Compact/2의 오프셋 8이 표현 방식을 정합니다. 고정 필드와 잠�
 
 인덱스는 벡터 각 축을 포함한 성분을 0부터 세며 중복 없이 오름차순입니다. 복원식은 `min + code * ((max - min) / 255)`입니다. 패킹 정밀도 8비트 이하인 오차 제한 숫자 배열만 대상이며 회전은 제외합니다. 보정값마다 복원 오차를 검증하고 실패하거나 패킹이 더 작으면 대체 표현을 사용합니다. 고정 필드가 없고 잠재값이 12 B인 실수 128개에서 5개를 보정하면 55 B 대신 35 B입니다. 전체 패킹은 여전히 141 B입니다.
 
-버전은 스키마로 구분합니다. 첫 바이트로 추측하지 마세요. 잔차 패킹, 지수 복원, 지문 생성의 세부 사항은 [비트 단위 규격](https://github.com/kibalab/ANDC/blob/main/Packages/com.kibalab.andc/Documentation~/Data.md)과 [스키마 구현](https://github.com/kibalab/ANDC/blob/v0.2.1/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs)을 참고하세요.
+버전은 스키마로 구분합니다. 첫 바이트로 추측하지 마세요. 잔차 패킹, 지수 복원, 지문 생성의 세부 사항은 [비트 단위 규격](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Documentation~/Data.md)과 [스키마 구현](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs)을 참고하세요.
