@@ -343,3 +343,53 @@ not contain real show data or the outliers injected in the lighting stress test.
 
 Neither predictor needed a correction on these particular test sequences.
 Keep the packed fallback budget even if a rehearsal produced no corrections.
+
+### Noncommercial performance trace study
+
+These are research measurements, not distributed models. Both source datasets
+are [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+Do not ship the inputs or fitted weights with the package. Only numeric
+controls were used. No sound, images, transcripts or video are needed.
+
+- [MusiLux](https://huggingface.co/datasets/JoeyyyD/MusiLux/tree/2af8598417fa447bfd273d3d1791469241b9b36c),
+  Deng et al., [AuraLuxMuse](https://doi.org/10.1145/3829340.3842259), 2026.
+  Place the `cue_aligned` JSON files named by `performance_traces.py` in
+  the input directory. Split by show, not by cue. Sort timed events, track
+  explicit dimmer and RGB percentages divided by 100, and invalidate
+  Release/DefaultLink values. Group complete fixture IDs in consecutive
+  groups of 32, skipping incomplete and unchanged states. These are cue
+  snapshots, **not** a reconstruction of fades, effects or live DMX.
+- [SuSuInterActs](https://huggingface.co/datasets/Chuhaojin/SuSuInterActs/tree/9aaaf212d05c5867c2bb08290f40bf523e1aa4b3),
+  Jin et al., *SentiAvatar: Towards Expressive and Interactive Digital Humans*,
+  2026. Use only the 51-channel ARKit arrays in
+  `arkit_data/fbx_to_json_data_susu_retarget_maya`. Keep the first 128 files
+  from 20250826 and the first 48 from 20250805 in ZIP member order, in
+  directories named for those dates. This is dialogue capture, not dance.
+
+The converter removes any evaluation row identical to a training row at
+float32 precision. It removed 21 lighting states and no face frames.
+Run from the repository root with local, authorized data in `$inputs`.
+
+```powershell
+python -B Validation~/performance_traces.py $inputs lighting
+python -B Validation~/performance_traces.py $inputs facial
+foreach ($name in 'musilux', 'susu') {
+    $model = "Assets/Generated/ResearchOnly-${name}12.andc"
+    python -B $train "$lab/Results/$name-train.csv" "$lab/$model" --test "$lab/Results/$name-test.csv" --bytes 12 --tolerance .002
+    & $unity -batchmode -quit -force-d3d11 -projectPath $lab -executeMethod RecordingProbe.Run -andcRecording "Results/$name-test.csv" $model -andcRecordingGpu -logFile "$lab/Logs/real-$name.log" | Out-Null
+}
+```
+
+Unity 2022.3.22f1, D3D11. Mean / peak ANDC bytes at .002 absolute error.
+
+| Input | Train / test rows | Standard, no model | Compact/2 | Compact/2 + Q8 |
+| --- | ---: | ---: | ---: | ---: |
+| 128 lighting controls | 526 / 375 | 99.27 / 153 | 141 / 141 | 141 / 141 |
+| 51 facial controls | 18,062 / 5,459 | 76 / 76 | 64 / 64 | 64 / 64 |
+
+The default 12 B predictor never beat packing on these held-out inputs.
+Compact/2 used its packed fallback for every row. The 12 B gain on face
+frames came entirely from framing, not inference. Standard compression
+was smaller on average for these cues. Every Compact result matched CPU
+on GPU, with at most .0019608 deviation from input. The five evaluation
+shows are unevenly represented; this is not a production compression guarantee.
