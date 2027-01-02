@@ -4,13 +4,9 @@ Already have a `.andc` file? [Identify and assign it in Unity](models.md#model-f
 
 ## Prepare the training folder {#setup}
 
-**ANDC 0.3.0:** To produce `Levels.andc` or `Performer.andc`, keep your installed package. In a new writable folder, extract the [0.3.0 package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip) into `Packages/com.kibalab.andc/`. Check that `Packages/com.kibalab.andc/Tools~/train.py` and `train_vectors.py` exist. Run the commands from the folder **containing** `Packages/`. Do not use Unity’s package cache. The examples overwrite files with the same names.
+**ANDC 0.4.0:** To produce `Levels.andc` or `Performer.andc`, keep your installed package. In a new writable folder, extract the [0.4.0 package ZIP](https://github.com/kibalab/ANDC/releases/download/v0.4.0/com.kibalab.andc-0.4.0.zip) into `Packages/com.kibalab.andc/`. Check that `Packages/com.kibalab.andc/Tools~/train.py` and `train_vectors.py` exist. Run the commands from the folder **containing** `Packages/`. Do not use Unity’s package cache. The examples overwrite files with the same names.
 
-**Channel selection and Profile Analyzer only:** These require a newer source version. For all examples, use [revision c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff) instead. Run the commands from its repository root and install the matching package in a separate Unity project with **Add package from git URL**:
-
-```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
-```
+Install [ANDC 0.4.0](quickstart.md) in Unity for **ANDC > Profile Analyzer**. The same release includes `Tools~/channels.py` for `--method channels`.
 
 Use a Python 3.10 virtual environment with NumPy and PyTorch. To reproduce the CPU runs, activate it and install:
 
@@ -68,7 +64,7 @@ The input width must match the field. A 128-column model can represent 128 float
 
 ## Fit repeated channels {#channel-selection}
 
-**Source only.** Reuse `train.csv` and `holdout.csv` above. A linear predictor selects input channels and represents each output by a selected channel or a frequent value. Try this for repeated lighting cues. Compare smooth fades with the neural predictor on the same held-out recording.
+Reuse `train.csv` and `holdout.csv` above. A linear predictor selects input channels and represents each output by a selected channel or a frequent value. Try this for repeated lighting cues. Compare smooth fades with the neural predictor on the same held-out recording.
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv CueChannels.andc --method channels --test holdout.csv --bytes 36 --tolerance 0.002
@@ -98,6 +94,14 @@ On the 256 generated rows the analyzer accepted all updates without violations. 
 With up to four models the analyzer tests each one and, for two or more, the group. A limit of zero uses the maximum for each schema. The limit excludes optional framing. The ranking puts configurations without error violations first, then compares rejections, P99, maximum and mean bytes. Only accepted updates contribute to size statistics. Use **Export CSV** to separate packet, framing and reference bytes.
 
 For Humanoid clips or `.andcposes`, compare models with the same rig and joint order. The test uses a fixed Hips position (0,1,0) and identity rotation. It does not measure root motion or rendering.
+
+### Compare the bundled pose models {#compare-pose-models}
+
+1. Outside Play Mode open **ANDC > Profile Analyzer**. Set **Source** to **Humanoid Clips**. Drag the root GameObject with a Humanoid Animator to **Rig** and add at least one nonempty Humanoid animation to **Clips**.
+2. Set **Models (up to 4)** to three entries. Drag the main **Linear128**, **Extended128** and **Calibrated128** assets from the [package](models.md#choose-model). Set **Max Degrees** to 0.25 and **Packet limit (B)** to 0. Click **Analyze**.
+3. Expand each model and the group. Check **Rejected / violations** for `0 / 0` before comparing **P95 / P99 / peak (B)**. The analyzer measures local rotations with fixed Hips, not hand or foot positions.
+
+Unlike playback, analysis exports **every** mapped non-Hips bone. Use the exact 51-joint mapping, without eyes or jaw. If the recording has extra joints, use a matching test rig or train on that mapping. **Dance64** has no vector subasset and cannot enter this comparison.
 
 ## Learn a humanoid pose {#learn-a-humanoid-pose}
 

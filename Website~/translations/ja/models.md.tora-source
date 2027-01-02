@@ -3,16 +3,27 @@ Tora translation review v1 d56c47d846653472931c090debcbdaf9524cb59ad790395b23df8
 
 ## What comes with ANDC? {#choose-model}
 
-ANDC 0.3.0 includes compression code, trainers and two samples, **not pretrained weights**. In **Package Manager > ANDC > Samples**, choose:
+In Unity's Project window, open the ANDC package under **Packages** and expand **Models** (`Packages/com.kibalab.andc/Models`). ANDC 0.4.0 includes seven trained assets. Drag them directly from the package. You do not need Python or a sample import.
 
-- [Data Loopback](quickstart.md#data-loopback) to try a transform and control channels immediately. No model or Python required.
-- [Local Loopback](poses.md#bind-two-rigs) to animate a second Humanoid. Supply two matching rigs and a pose model. Use a model from the sender that matches your rig or [train one on your clips](training.md#learn-a-humanoid-pose).
+| Model | Format | When to use it |
+| --- | --- | --- |
+| **Extended128** | AND2 | Start here for dance motion. Trained on more clips than Linear128. |
+| **Linear128** | AND2 | Compare this baseline with Extended128 on your own clips. |
+| **Calibrated128** | AND2 | Try this if hand or foot placement matters. Compare the error and peak packet size with Extended128. |
+| **Dance64** | AND1 | Fixed 96-byte pose packets, including 64 latent bytes. Turn **Compact Layout** off. |
+| **Lights** | ANDV | 128 normalized light levels that change together in smooth waves. |
+| **RepeatedLights** | ANDV | Eight controls repeated in the same order 16 times. Use this for the [128-value example](#connect-vector-model). |
+| **Shapes** | ANDV | 64 correlated control envelopes, not a mapping for 51 ARKit channels. |
+
+For [Local Loopback](poses.md#bind-two-rigs), assign the same main pose asset to **Model** on both rigs. All four pose models require Hips and 51 other mapped bones, including Upper Chest, both toes and all finger joints. Eyes and jaw are not required. If a bone is missing, fix the Avatar mapping or [train for your rig](training.md#learn-a-humanoid-pose). The package has no character or animation clips.
+
+`128` is the dedicated AND2 buffer size in bytes, not a Compact packet limit. For a joint angle limit, enable **Compact Layout** and **Bounded Error** on both ends. Compare the three models in [Profile Analyzer](training.md#compare-pose-models) on your clips before setting a byte limit. [Dance validation results](https://github.com/kibalab/ANDC/blob/v0.4.0/Validation~/Hybrid.md)
+
+The three numeric models were trained on synthetic values in [0, 1]. A matching channel count alone does not imply useful compression. [Data Loopback](quickstart.md#data-loopback) works without any model.
 
 ## Which file do I need? {#model-formats}
 
-`AND1`, `AND2` and `ANDV` are the first four bytes of a `.andc` file, not presets or packet versions. The [0.3.0 importer](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Editor/ModelImporter.cs) does not accept `AND3`. An `ANDP` recording is training input, not a model.
-
-The [validation report](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/Hybrid.md) uses names such as `Linear128`, `Extended128` and `Calibrated128` for models tested there. These are not options in the Inspector.
+`AND1`, `AND2` and `ANDV` are the first four bytes of a `.andc` file, not presets or packet versions. The [0.4.0 importer](https://github.com/kibalab/ANDC/blob/v0.4.0/Packages/com.kibalab.andc/Editor/ModelImporter.cs) does not accept `AND3`. An `ANDP` recording is training input, not a model.
 
 | Input | File | Where to assign it |
 | --- | --- | --- |
@@ -21,17 +32,17 @@ The [validation report](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/
 | Float, Vector2 or Vector3 arrays | Numeric `ANDV` | Assign the `ANDCVectorModel` to **Vector Model** on the array field. Match the training columns and their order. |
 | An ordered array of joint rotations | [Rotation `ANDV`](training.md#learn-a-vector-block) (`--rotations`) or the `AND2` vector subasset | Assign to **Vector Model** on a `QuaternionArray`. Keep the training order. An `ANDV` file has no bone IDs. |
 
-Import the `.andc` file into `Assets`. In separate projects, distribute identical copies. In **Local Loopback**, drag the **same asset** to both components.
+Import a custom `.andc` file into `Assets`. In separate projects, distribute identical copies. In **Local Loopback**, drag the **same asset** to both components.
 
 Expand `Performer.andc` from the [pose example](training.md#learn-a-humanoid-pose) in the Project window. For `ANDCHumanoid` select **Performer** and check **Format**, **Model ID** and **Joints**. Choose **Performer Vector** only for the joint array. For a standalone `ANDV`, `ANDCVectorModel.Rotations` distinguishes rotations (`true`) from numeric channels (`false`).
 
 ## Connect a numeric model {#connect-vector-model}
 
-With `Levels.andc` from the [128-channel example](training.md#learn-a-vector-block), create a profile via **Assets > Create > ANDC > Data Profile**.
+Create a profile via **Assets > Create > ANDC > Data Profile**. Use the bundled `RepeatedLights.andc` for this example.
 
 1. Set **Decoder Target** to `Gpu` or `Cpu` and leave **Compact Layout** off. The default `Portable` target hides **Vector Model** and ignores assigned models.
 2. Expand the first entry under **Fields**. Set **Type** to **Float 32 Array**, **Max Elements** to 128 and **Compression** to **Error Bounded**.
-3. Set **Minimum** to 0, **Maximum** to 1 and **Max Error / Component** to 0.002. Drag **Levels** to **Vector Model**. Check that **Schema ID** changes and matches the receiver's profile.
+3. Set **Minimum** to 0, **Maximum** to 1 and **Max Error / Component** to 0.002. Drag **RepeatedLights** to **Vector Model**. Check that **Schema ID** changes. This test needs only one profile. When connecting a receiver, compare its ID with the sender’s.
 
 Use [`profile.CreateSchema()`](schema.md#define-the-shared-contract) instead of building the field in C#. Match **Decoder Target** as well as the model and field settings: `Cpu` and `Gpu` yield different schema IDs.
 
@@ -67,7 +78,7 @@ public sealed class CheckLevels : MonoBehaviour
 }
 ```
 
-With the example `Levels.andc` we observed `Neural blocks: 1`. Stop Play Mode, clear **Vector Model** and run again: expect `Neural blocks: 0`. Zero does not mean the packet failed. Arrays shorter than 128 skip prediction, and a full array can [use a smaller encoding](compression.md).
+With `RepeatedLights.andc` expect `Neural blocks: 1`. Stop Play Mode, clear **Vector Model** and run again: expect `Neural blocks: 0`. Zero does not mean the packet failed. Arrays shorter than 128 skip prediction, and a full array can [use a smaller encoding](compression.md).
 
 ## Prediction {#prediction}
 

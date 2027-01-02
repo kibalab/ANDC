@@ -4,13 +4,9 @@
 
 ## 학습 폴더 준비하기 {#setup}
 
-**ANDC 0.3.0:** `Levels.andc`나 `Performer.andc`를 만들 때는 Unity에 설치한 패키지를 그대로 씁니다. 쓰기 가능한 새 작업 폴더를 만들고 [0.3.0 패키지 ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip)을 그 안의 `Packages/com.kibalab.andc/`에 풉니다. `Packages/com.kibalab.andc/Tools~/` 아래에 `train.py`와 `train_vectors.py`가 있는지 확인하세요. 명령은 `Packages/`가 **보이는 작업 폴더**에서 실행합니다. Unity 패키지 캐시에서 실행하지 마세요. 예제는 같은 이름의 파일을 덮어씁니다.
+**ANDC 0.4.0:** `Levels.andc`나 `Performer.andc`를 만들 때는 Unity에 설치한 패키지를 그대로 씁니다. 쓰기 가능한 새 작업 폴더를 만들고 [0.4.0 패키지 ZIP](https://github.com/kibalab/ANDC/releases/download/v0.4.0/com.kibalab.andc-0.4.0.zip)을 그 안의 `Packages/com.kibalab.andc/`에 풉니다. `Packages/com.kibalab.andc/Tools~/` 아래에 `train.py`와 `train_vectors.py`가 있는지 확인하세요. 명령은 `Packages/`가 **보이는 작업 폴더**에서 실행합니다. Unity 패키지 캐시에서 실행하지 마세요. 예제는 같은 이름의 파일을 덮어씁니다.
 
-**채널 선택 학습기와 Profile Analyzer:** 두 기능에는 더 최신 소스가 필요합니다. 모든 예제를 실행하려면 위 ZIP 대신 [소스 c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff)를 받아 그 저장소의 최상위 폴더에서 명령을 실행합니다. 별도 Unity 프로젝트에서 **Add package from git URL**로 같은 버전을 설치하세요.
-
-```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
-```
+Unity에서 **ANDC > Profile Analyzer**를 사용하려면 [ANDC 0.4.0](quickstart.md)을 설치하세요. 같은 버전의 `Tools~/channels.py`가 `--method channels` 학습을 담당합니다.
 
 Python 3.10 가상 환경을 활성화하고 CPU에서 검증한 버전으로 NumPy와 PyTorch를 설치합니다.
 
@@ -68,7 +64,7 @@ var schema = new ANDCSchema(DecoderTarget.Gpu, field);
 
 ## 반복 채널 학습 {#channel-selection}
 
-**소스 버전 전용입니다.** 위에서 만든 `train.csv`와 `holdout.csv`를 그대로 사용합니다. 이 선형 예측기는 각 출력을 선택한 채널 하나 또는 자주 등장한 값으로 표현합니다. 반복되는 조명 큐에 적합한지 시험하고, 연속 페이드에서는 같은 평가 자료로 신경망과 비교하세요.
+위에서 만든 `train.csv`와 `holdout.csv`를 그대로 사용합니다. 이 선형 예측기는 각 출력을 선택한 채널 하나 또는 자주 등장한 값으로 표현합니다. 반복되는 조명 큐에 적합한지 시험하고, 연속 페이드에서는 같은 평가 자료로 신경망과 비교하세요.
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv CueChannels.andc --method channels --test holdout.csv --bytes 36 --tolerance 0.002
@@ -98,6 +94,14 @@ var sender = new ANDCStream(compact) { QuantizeCorrections = true };
 모델은 최대 4개까지 각각 시험하며, 2개 이상이면 그룹도 시험합니다. 한도 0은 각 스키마의 최대 크기를 뜻하며 외부 프레이밍은 제한에 포함하지 않습니다. 오차 위반이 없는 설정을 우선하고 거부 건수, P99, 최대 크기, 평균 크기 순으로 비교합니다. 크기 통계에는 성공한 입력만 들어갑니다. **Export CSV**로 패킷, 프레이밍, 비교 기준 바이트를 구분할 수 있습니다.
 
 휴머노이드 클립이나 `.andcposes`를 쓸 때는 리그와 관절 순서가 같은 모델을 비교합니다. 분석기는 Hips 위치 (0,1,0)과 항등 회전을 사용합니다. 실제 루트 이동이나 렌더링 비용은 측정하지 않습니다.
+
+### 번들 포즈 모델 비교하기 {#compare-pose-models}
+
+1. 재생을 멈추고 **ANDC > Profile Analyzer**를 엽니다. **Source**에서 **Humanoid Clips**를 선택하세요. **Rig**에 Humanoid Animator가 있는 루트 GameObject를, **Clips**에 길이가 0보다 큰 Humanoid 클립을 하나 이상 넣습니다.
+2. **Models (up to 4)**의 크기를 3으로 설정하고 [패키지](models.md#choose-model)의 **Linear128**, **Extended128**, **Calibrated128** 메인 에셋을 넣습니다. **Max Degrees**를 0.25, **Packet limit (B)**를 0으로 두고 **Analyze**를 누릅니다.
+3. 모델별 결과와 그룹 결과를 펼치세요. **Rejected / violations**가 `0 / 0`인지 확인한 뒤 **P95 / P99 / peak (B)**를 비교합니다. Hips를 고정하고 로컬 회전을 측정하므로 손발 위치 오차는 나오지 않습니다.
+
+재생과 달리 분석할 때는 Hips 외에 매핑된 본을 **전부** 내보냅니다. 눈과 턱을 제외한 51개 관절이 정확히 일치해야 합니다. 본이 더 많다면 매핑이 일치하는 테스트용 리그를 쓰거나 해당 리그로 학습하세요. **Dance64**에는 벡터 하위 에셋이 없어 이 비교에는 쓸 수 없습니다.
 
 ## 휴머노이드 포즈 학습 {#learn-a-humanoid-pose}
 

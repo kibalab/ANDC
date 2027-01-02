@@ -4,13 +4,9 @@
 
 ## 学習フォルダーの準備 {#setup}
 
-**ANDC 0.3.0：** `Levels.andc` と `Performer.andc` の作成には、Unity にインストール済みのパッケージをそのまま使えます。書き込み可能な作業フォルダーを新しく作り、[0.3.0 のパッケージ ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip) をその中の `Packages/com.kibalab.andc/` に展開します。`Packages/com.kibalab.andc/Tools~/` に `train.py` と `train_vectors.py` があることを確認し、`Packages/` が**見える作業フォルダー**でコマンドを実行します。Unity のパッケージキャッシュは使わないでください。例では同名のファイルを上書きします。
+**ANDC 0.4.0：** `Levels.andc` と `Performer.andc` の作成には、Unity にインストール済みのパッケージをそのまま使えます。書き込み可能な作業フォルダーを新しく作り、[0.4.0 のパッケージ ZIP](https://github.com/kibalab/ANDC/releases/download/v0.4.0/com.kibalab.andc-0.4.0.zip) をその中の `Packages/com.kibalab.andc/` に展開します。`Packages/com.kibalab.andc/Tools~/` に `train.py` と `train_vectors.py` があることを確認し、`Packages/` が**見える作業フォルダー**でコマンドを実行します。Unity のパッケージキャッシュは使わないでください。例では同名のファイルを上書きします。
 
-**チャンネル選択と Profile Analyzer：** この二つにはより新しいソースが必要です。全例を試す場合は上の ZIP の代わりに[ソース c53b882](https://github.com/kibalab/ANDC/tree/c53b882aeac41ab01a3631cda2845378dea324ff) を取得し、そのルートで実行します。別の Unity プロジェクトで **Add package from git URL** から同じバージョンをインストールします。
-
-```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#c53b882aeac41ab01a3631cda2845378dea324ff
-```
+Unity で **ANDC > Profile Analyzer** を使うには [ANDC 0.4.0](quickstart.md) をインストールします。同じバージョンの `Tools~/channels.py` が `--method channels` の学習を担当します。
 
 Python 3.10 の仮想環境を有効にし、CPU で検証したバージョンの NumPy と PyTorch をインストールします。
 
@@ -68,7 +64,7 @@ var schema = new ANDCSchema(DecoderTarget.Gpu, field);
 
 ## 反復チャンネルの学習 {#channel-selection}
 
-**ソース版のみ。** 上の `train.csv` と `holdout.csv` を使います。この線形予測器は各出力を選択した 1 チャンネルまたは頻出値で表します。照明キューの繰り返しで試し、連続フェードでは同じ評価データでニューラルモデルと比較します。
+上の `train.csv` と `holdout.csv` を使います。この線形予測器は各出力を選択した 1 チャンネルまたは頻出値で表します。照明キューの繰り返しで試し、連続フェードでは同じ評価データでニューラルモデルと比較します。
 
 ```sh
 python Packages/com.kibalab.andc/Tools~/train_vectors.py train.csv CueChannels.andc --method channels --test holdout.csv --bytes 36 --tolerance 0.002
@@ -98,6 +94,14 @@ var sender = new ANDCStream(compact) { QuantizeCorrections = true };
 最大 4 モデルを個別にテストし、2 個以上ならグループでも比較します。上限 0 は各スキーマの最大サイズで、外部フレーミングは上限に含みません。誤差違反がない設定を優先し、拒否数、P99、最大、平均サイズの順で比較します。サイズ統計は成功分だけです。**Export CSV** でパケット、フレーミング、比較元のバイト数を確認できます。
 
 Humanoid クリップや `.andcposes` ではリグと関節順が同じモデルを比較します。Hips の位置は (0,1,0)、回転は単位回転で固定され、実際のルート移動とレンダリング負荷は測りません。
+
+### 同梱のポーズモデルを比較する {#compare-pose-models}
+
+1. 再生を止めて **ANDC > Profile Analyzer** を開き、**Source** を **Humanoid Clips** にします。**Rig** に Humanoid Animator があるルート GameObject を割り当て、**Clips** に長さが 0 より大きい Humanoid クリップを一つ以上追加します。
+2. **Models (up to 4)** の要素数を 3 にし、[パッケージ](models.md#choose-model)の **Linear128**、**Extended128**、**Calibrated128** のメインアセットを割り当てます。**Max Degrees** を 0.25、**Packet limit (B)** を 0 にして **Analyze** を押します。
+3. 各モデルとグループの結果を開きます。**Rejected / violations** が `0 / 0` であることを確認し、**P95 / P99 / peak (B)** を比較します。Hips を固定してローカル回転を測るため、手足の位置誤差は表示されません。
+
+再生とは異なり、分析では Hips 以外の割り当て済みボーンを**すべて**書き出します。目と顎を除く 51 関節と完全に一致させてください。関節が多い場合は構成の合うテスト用リグを使うか、その構成で学習してください。**Dance64** にはベクトルのサブアセットがないため、この比較には使えません。
 
 ## ヒューマノイドポーズの学習 {#learn-a-humanoid-pose}
 

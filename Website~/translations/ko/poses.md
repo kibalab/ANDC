@@ -1,8 +1,10 @@
 # 휴머노이드 포즈
 
-[학습한 AND2 모델](training.md#learn-a-humanoid-pose)로 Hips의 로컬 위치와 회전, Hips 이외에 매핑된 각 관절의 로컬 회전을 압축합니다. 캐릭터의 씬 루트, 스케일, 블렌드셰이프, 제약 조건은 이 포즈에 포함되지 않습니다. 필요하면 별도 스키마로 전송합니다.
+[번들 모델 Extended128](models.md#choose-model) 같은 AND2 모델로 Hips의 로컬 위치와 회전, Hips 이외에 매핑된 각 관절의 로컬 회전을 압축합니다. 캐릭터의 씬 루트, 스케일, 블렌드셰이프, 제약 조건은 이 포즈에 포함되지 않습니다. 필요하면 별도 스키마로 전송합니다.
 
 ## 리그 두 개 연결하기 {#bind-two-rigs}
+
+캐릭터와 애니메이션 클립은 직접 준비하세요. **Extended128**은 Hips와 눈·턱을 제외한 나머지 본 51개가 필요합니다. Upper Chest, 양발 발가락과 모든 손가락 관절도 매핑하세요.
 
 1. **Package Manager > ANDC > Samples**에서 **Local Loopback**을 가져옵니다. 같은 Humanoid 리그를 두 개 배치합니다. 로컬 축, 계층, 신체 비율이 일치해야 합니다. **Optimize Game Objects** 때문에 본이 보이지 않으면 필요한 본을 노출하세요.
 2. 이 샘플에서는 각 Animator 루트에 `ANDCHumanoid`를 추가하고 두 컴포넌트의 **Model**에 [동일한 포즈 메인 에셋](models.md#model-formats)을 지정합니다. Vector 하위 에셋이나 다른 경로에 복사한 파일을 쓰지 마세요. 원본만 애니메이션을 재생합니다. 수신측 Animator가 같은 본에 값을 쓰면 복원한 포즈가 덮어써질 수 있습니다.

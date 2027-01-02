@@ -2,7 +2,7 @@
 
 ANDC は、更新ごとの値を 1 パケットに圧縮する Unity ライブラリです。正確に保つ ID、許容誤差を指定したセンサー値、関節の回転を一緒に格納できます。パケットの転送と再生のタイミングはアプリケーション側で扱います。
 
-[最初のパケットを作る](quickstart.md)では ANDC 0.3.0 を使い、学習済みモデルなしで連番と 64 チャンネルの値を **93 バイト**に収めます。値を一つ変えるだけで同じ構成でも **285 バイト**になる例を試せます。
+[最初のパケットを作る](quickstart.md)では ANDC 0.4.0 を使い、学習済みモデルなしで連番と 64 チャンネルの値を **93 バイト**に収めます。値を一つ変えるだけで同じ構成でも **285 バイト**になる例を試せます。
 
 ## 目的別ガイド {#choose-a-path}
 
@@ -24,4 +24,4 @@ ANDC は、更新ごとの値を 1 パケットに圧縮する Unity ライブ�
 
 [C# API](csharp.md) · [HLSL API](hlsl.md) · [ベンチマーク](benchmarks.md) · [トラブルシューティング](troubleshooting.md)
 
-[リポジトリ](https://github.com/kibalab/ANDC) · [リリース 0.3.0](https://github.com/kibalab/ANDC/releases/tag/v0.3.0)
+[リポジトリ](https://github.com/kibalab/ANDC) · [リリース 0.4.0](https://github.com/kibalab/ANDC/releases/tag/v0.4.0)

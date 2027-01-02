@@ -18,7 +18,11 @@ after a drop. The model is shared in advance and is not sent with each pose.
 
 Use Unity 2022.3 and Package Manager > Add package from disk. Select
 `Packages/com.kibalab.andc/package.json`. Python is only needed to train models.
-The package does not include pretrained weights or a transport.
+For Local Loopback, assign the same `Models/Extended128.andc` main asset to
+both components. All four bundled pose models need Hips and 51 other mapped
+bones (including Upper Chest, toes and all finger joints; no eyes or jaw).
+If the rig has fewer bones, train on its own mapping. No character, motion
+clips or transport are included.
 
 Both Humanoid and vector models use `.andc`. The importer reads the first
 four ASCII bytes: `AND1` or `AND2` creates an `ANDCModel`; `ANDV` creates an

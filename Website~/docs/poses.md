@@ -1,8 +1,10 @@
 # Humanoid poses
 
-Use an `AND2` [trained model](training.md#learn-a-humanoid-pose) to encode Hips local position and rotation plus the local rotations of the mapped non-Hips joints. A character's scene root, scale, morph targets and constraints are not part of this pose. Send additional values in a separate schema when needed.
+Use an `AND2` model such as the [bundled Extended128](models.md#choose-model) to encode Hips local position and rotation plus the local rotations of the mapped non-Hips joints. A character's scene root, scale, morph targets and constraints are not part of this pose. Send additional values in a separate schema when needed.
 
 ## Bind two rigs {#bind-two-rigs}
+
+Bring your own character and animation clip. For **Extended128**, map Hips plus all 51 other Humanoid bones except eyes and jaw, including Upper Chest, toes and every finger joint.
 
 1. Import **Local Loopback** under **Package Manager > ANDC > Samples**. Place two copies of the same Humanoid rig side by side. Keep local axes, hierarchy and proportions identical. Expose the bones if **Optimize Game Objects** hides them.
 2. For this sample, add `ANDCHumanoid` to each Animator root and drag the **same** [main pose asset](models.md#model-formats) to **Model** on both. Do not select its Vector subasset or a second copy of the file. Animate only the source. A receiver Animator that writes the same bones can overwrite the restored pose.

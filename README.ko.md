@@ -14,14 +14,16 @@
 Unity 2022.3에서 **Window > Package Manager**를 열고 **+ > Add package from git URL**에 다음 주소를 입력합니다.
 
 ```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.3.0
+https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.4.0
 ```
 
-또는 [패키지 ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip)을 `Assets` 바깥의 유지할 폴더에 풀고 **Add package from disk**에서 `package.json`을 선택합니다. 한 프로젝트에서는 두 방법 중 하나만 사용하세요.
+또는 [패키지 ZIP](https://github.com/kibalab/ANDC/releases/download/v0.4.0/com.kibalab.andc-0.4.0.zip)을 `Assets` 바깥의 유지할 폴더에 풀고 **Add package from disk**에서 `package.json`을 선택합니다. 한 프로젝트에서는 두 방법 중 하나만 사용하세요.
 
 런타임에는 Unity 애니메이션 모듈과 리틀 엔디언 환경이 필요합니다. 자체 어셈블리 정의를 쓰는 경우 `K13A.ANDC` 참조를 추가합니다. 네임스페이스도 같은 이름입니다. Python은 모델을 학습할 때만 필요합니다.
 
 처음에는 **Samples > Data Loopback**을 사용해 보세요. 모델이나 학습 데이터 없이 실행할 수 있습니다.
+
+[사전 학습 모델](https://kibalab.github.io/ANDC/ko/models/#choose-model)은 설치한 패키지의 **Models** 폴더에 있습니다. 휴머노이드 리그 두 개에는 **Extended128**을, 제어값 8개가 16번 반복되는 배열에는 **RepeatedLights**를 지정해 보세요. 설치만으로 기존 스트림이 바뀌지는 않습니다.
 
 ## 압축과 복원
 
@@ -75,6 +77,6 @@ Unity 2022.3 Windows Mono Player에서 상관관계가 있는 조명 128채널�
 
 ## 개발 및 기여
 
-[Unity 패키지](Packages/com.kibalab.andc)와 연결된 [검증 프로젝트](Validation~)를 Unity 2022.3.22f1로 여세요. 캡처와 학습된 가중치는 포함되지 않습니다. 버그 보고에는 환경, 필드 정의, 예산과 최소 재현 입력을 첨부해 주세요. 압축 변경 시 같은 입력으로 크기·오차·거부 횟수를 비교하고 왕복 테스트를 포함해 주세요. [Tora](Website~/README.md)
+[Unity 패키지](Packages/com.kibalab.andc)와 연결된 [검증 프로젝트](Validation~)를 Unity 2022.3.22f1로 여세요. 검증용 녹화 데이터는 포함되지 않습니다. 버그 보고에는 환경, 필드 정의, 예산과 최소 재현 입력을 첨부해 주세요. 압축 변경 시 같은 입력으로 크기·오차·거부 횟수를 비교하고 왕복 테스트를 포함해 주세요. [Tora](Website~/README.md)
 
 [MIT](LICENSE.md) © 2026 KIBA_Labs.

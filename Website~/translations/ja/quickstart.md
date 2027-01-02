@@ -5,10 +5,10 @@
 Unity 2022.3 で **Window > Package Manager** を開き、**+ > Add package from git URL** に次の URL を入力します。
 
 ```text
-https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.3.0
+https://github.com/kibalab/ANDC.git?path=/Packages/com.kibalab.andc#v0.4.0
 ```
 
-または、[パッケージの ZIP](https://github.com/kibalab/ANDC/releases/download/v0.3.0/com.kibalab.andc-0.3.0.zip) を `Assets` の外にある常用のフォルダーに展開し、**Add package from disk** から `package.json` を選択します。同じプロジェクトではどちらか一方の手順だけを使ってください。
+または、[パッケージの ZIP](https://github.com/kibalab/ANDC/releases/download/v0.4.0/com.kibalab.andc-0.4.0.zip) を `Assets` の外にある常用のフォルダーに展開し、**Add package from disk** から `package.json` を選択します。同じプロジェクトではどちらか一方の手順だけを使ってください。
 
 実行には Unity の Animation モジュールとリトルエンディアンの環境が必要です。独自のアセンブリ定義を使う場合は `K13A.ANDC` への参照を追加します。名前空間も同じです。Python が必要なのはモデルを学習するときだけです。
 

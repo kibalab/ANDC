@@ -2,7 +2,7 @@
 
 ANDC는 매 업데이트의 값을 패킷 하나로 압축하는 Unity 라이브러리입니다. 하나의 패킷에 무손실 ID, 오차 한도를 정한 센서값, 관절 회전을 함께 담을 수 있습니다. 전송과 재생 시점은 애플리케이션에서 처리합니다.
 
-[첫 패킷 만들기](quickstart.md)에서는 ANDC 0.3.0으로 학습 모델 없이 일련번호와 채널값 64개를 **93바이트**에 담습니다. 한 채널의 값만 바꿨을 때 같은 구성의 패킷이 **285바이트**가 되는 예도 확인합니다.
+[첫 패킷 만들기](quickstart.md)에서는 ANDC 0.4.0으로 학습 모델 없이 일련번호와 채널값 64개를 **93바이트**에 담습니다. 한 채널의 값만 바꿨을 때 같은 구성의 패킷이 **285바이트**가 되는 예도 확인합니다.
 
 ## 목적별 안내 {#choose-a-path}
 
@@ -24,4 +24,4 @@ ANDC는 매 업데이트의 값을 패킷 하나로 압축하는 Unity 라이브
 
 [C# API](csharp.md) · [HLSL API](hlsl.md) · [벤치마크](benchmarks.md) · [문제 해결](troubleshooting.md)
 
-[저장소](https://github.com/kibalab/ANDC) · [0.3.0 릴리즈](https://github.com/kibalab/ANDC/releases/tag/v0.3.0)
+[저장소](https://github.com/kibalab/ANDC) · [0.4.0 릴리즈](https://github.com/kibalab/ANDC/releases/tag/v0.4.0)

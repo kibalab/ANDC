@@ -2,16 +2,27 @@
 
 ## 설치하면 무엇이 들어 있나요? {#choose-model}
 
-ANDC 0.3.0에는 압축 코드와 학습 도구, 샘플 두 개가 들어 있습니다. 사전 학습된 모델 파일은 포함되지 않습니다. **Package Manager > ANDC > Samples**에서 목적에 맞는 샘플을 선택하세요.
+Unity Project 창의 **Packages**에서 ANDC 패키지 아래 **Models** 폴더(`Packages/com.kibalab.andc/Models`)를 여세요. ANDC 0.4.0에 포함된 모델 7개를 여기서 바로 끌어다 쓸 수 있습니다. Python 설치나 샘플 임포트는 필요 없습니다.
 
-- [Data Loopback](quickstart.md#data-loopback): 모델이나 Python 없이 바로 Transform과 제어 채널을 압축하고 복원해 볼 수 있습니다.
-- [Local Loopback](poses.md#bind-two-rigs): 한 휴머노이드의 동작을 다른 휴머노이드에 적용합니다. 같은 구조의 리그 두 개와 포즈 모델이 필요합니다. 송신 측에서 리그와 호환되는 포즈 모델을 받거나 [직접 녹화한 클립으로 학습](training.md#learn-a-humanoid-pose)하세요.
+| 모델 | 형식 | 선택 기준 |
+| --- | --- | --- |
+| **Extended128** | AND2 | 댄스 동작에 먼저 써 보세요. Linear128보다 더 많은 클립으로 학습했습니다. |
+| **Linear128** | AND2 | 같은 동작에서 Extended128과 비교할 기준 모델입니다. |
+| **Calibrated128** | AND2 | 손발 위치가 중요할 때 Extended128과 위치 오차, 최대 패킷 크기를 비교하세요. |
+| **Dance64** | AND1 | 잠재값 64바이트를 포함해 패킷이 96바이트로 고정됩니다. **Compact Layout**을 끄세요. |
+| **Lights** | ANDV | 여러 채널이 부드러운 파형을 따라 함께 변하는 조명 밝기 128개에 맞습니다. |
+| **RepeatedLights** | ANDV | 제어값 8개가 같은 순서로 16번 반복되는 입력입니다. [128개 값 예제](#connect-vector-model)에 사용합니다. |
+| **Shapes** | ANDV | 서로 연관된 제어값 64개의 변화 패턴을 학습했습니다. ARKit 51채널과는 맞지 않습니다. |
+
+[Local Loopback](poses.md#bind-two-rigs)에서는 두 리그의 **Model**에 같은 포즈 메인 에셋을 지정합니다. 포즈 모델 4종 모두 Hips 외에 Upper Chest, 양발의 발가락과 모든 손가락 관절을 포함한 본 51개가 매핑되어 있어야 합니다. 눈과 턱은 필요 없습니다. 빠진 본이 있다면 Avatar 매핑을 수정하거나 [리그에 맞춰 학습](training.md#learn-a-humanoid-pose)하세요. 캐릭터와 애니메이션 클립은 제공하지 않습니다.
+
+이름의 `128`은 AND2 전용 버퍼 크기(바이트)입니다. Compact 패킷의 상한이 아닙니다. 관절 각도 오차를 제한하려면 양쪽에서 **Compact Layout**과 **Bounded Error**를 켜세요. 바이트 제한을 정하기 전에 [Profile Analyzer](training.md#compare-pose-models)로 같은 클립에서 세 모델을 비교하세요. [댄스 검증 결과](https://github.com/kibalab/ANDC/blob/v0.4.0/Validation~/Hybrid.md)
+
+숫자 모델 3종은 0~1 범위의 합성 데이터로 학습했습니다. 채널 수가 같아도 값의 패턴이 다르면 압축에 도움이 되지 않을 수 있습니다. [Data Loopback](quickstart.md#data-loopback)은 모델 없이도 동작합니다.
 
 ## 어떤 파일을 써야 하나요? {#model-formats}
 
-`AND1`, `AND2`, `ANDV`는 `.andc` 파일의 첫 4바이트에 적힌 형식 이름입니다. 프리셋이나 패킷 버전이 아닙니다. [0.3.0 임포터](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Editor/ModelImporter.cs)는 `AND3`를 지원하지 않습니다. `ANDP`는 모델이 아니라 학습에 쓰는 녹화 데이터입니다.
-
-[검증 보고서](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/Hybrid.md)의 `Linear128`, `Extended128`, `Calibrated128`은 시험에 사용한 모델 이름입니다. 인스펙터에서 선택하는 기본 옵션이 아닙니다.
+`AND1`, `AND2`, `ANDV`는 `.andc` 파일의 첫 4바이트에 적힌 형식 이름입니다. 프리셋이나 패킷 버전이 아닙니다. [0.4.0 임포터](https://github.com/kibalab/ANDC/blob/v0.4.0/Packages/com.kibalab.andc/Editor/ModelImporter.cs)는 `AND3`를 지원하지 않습니다. `ANDP`는 모델이 아니라 학습에 쓰는 녹화 데이터입니다.
 
 | 입력 | 파일 형식 | Unity에서 연결할 곳 |
 | --- | --- | --- |
@@ -20,17 +31,17 @@ ANDC 0.3.0에는 압축 코드와 학습 도구, 샘플 두 개가 들어 있습
 | Float, Vector2, Vector3 배열 | 숫자용 `ANDV` | 배열 필드의 **Vector Model**에 `ANDCVectorModel`을 지정합니다. 학습할 때와 같은 열을 같은 순서로 넣습니다. |
 | 관절 회전 배열 | [회전용 `ANDV`](training.md#learn-a-vector-block)(`--rotations`) 또는 `AND2`의 벡터 하위 에셋 | `QuaternionArray`의 **Vector Model**에 지정합니다. 학습 순서대로 회전을 넣으세요. `ANDV`에는 본 ID가 없습니다. |
 
-`.andc` 파일을 `Assets`에 넣으세요. 송수신 프로젝트가 다르면 같은 파일을 각각 배포합니다. 한 프로젝트 안에서 **Local Loopback**을 쓸 때는 두 컴포넌트에 **동일한 에셋 하나**를 지정합니다.
+직접 만든 `.andc` 파일은 `Assets`에 넣으세요. 송수신 프로젝트가 다르면 같은 파일을 각각 배포합니다. 한 프로젝트 안에서 **Local Loopback**을 쓸 때는 두 컴포넌트에 **동일한 에셋 하나**를 지정합니다.
 
 [포즈 예제](training.md#learn-a-humanoid-pose)에서 만든 `Performer.andc`를 Project 창에서 펼쳐 보세요. `ANDCHumanoid`에는 **Performer**를 지정하고 **Format**, **Model ID**, **Joints**를 확인합니다. 관절 배열만 보낼 때는 **Performer Vector**를 선택합니다. 별도 `ANDV` 파일은 `ANDCVectorModel.Rotations`가 `true`이면 회전용, `false`이면 숫자용입니다.
 
 ## 숫자 모델 연결하기 {#connect-vector-model}
 
-[128채널 예제](training.md#learn-a-vector-block)에서 만든 `Levels.andc`를 준비하고 **Assets > Create > ANDC > Data Profile**로 프로필을 만듭니다.
+**Assets > Create > ANDC > Data Profile**로 프로필을 만듭니다. 이 예제에서는 패키지의 `RepeatedLights.andc`를 씁니다.
 
 1. **Decoder Target**을 `Gpu` 또는 `Cpu`로 바꾸고 **Compact Layout**은 꺼 둡니다. 기본값 `Portable`에서는 **Vector Model**이 보이지 않고 이전에 지정한 모델도 사용하지 않습니다.
 2. **Fields**의 첫 항목을 펼칩니다. **Type**은 **Float 32 Array**, **Max Elements**는 128, **Compression**은 **Error Bounded**로 설정합니다.
-3. **Minimum**은 0, **Maximum**은 1, **Max Error / Component**는 0.002로 지정합니다. **Levels**를 **Vector Model**에 끌어 놓으세요. **Schema ID**가 바뀌고 수신 측 프로필의 ID와 일치하는지 확인합니다.
+3. **Minimum**은 0, **Maximum**은 1, **Max Error / Component**는 0.002로 지정합니다. **RepeatedLights**를 **Vector Model**에 끌어 놓고 **Schema ID**가 바뀌는지 확인하세요. 이 테스트에는 프로필 하나만 필요합니다. 수신기를 연결할 때는 양쪽 ID가 일치해야 합니다.
 
 C#에서 필드를 직접 구성하는 대신 [`profile.CreateSchema()`](schema.md#define-the-shared-contract)를 호출합니다. 모델과 필드 설정 외에 **Decoder Target**도 맞추세요. `Cpu`와 `Gpu`는 서로 다른 스키마 ID를 만듭니다.
 
@@ -66,7 +77,7 @@ public sealed class CheckLevels : MonoBehaviour
 }
 ```
 
-예제의 `Levels.andc`로 시험했을 때는 `Neural blocks: 1`이 출력됐습니다. 재생을 멈추고 **Vector Model**을 비운 뒤 다시 실행하면 `Neural blocks: 0`이 나옵니다. 0은 패킷 실패를 뜻하지 않습니다. 값이 128개 미만이면 예측을 건너뛰고, 128개여도 [더 작은 표현](compression.md)을 선택할 수 있습니다.
+`RepeatedLights.andc`를 연결하면 `Neural blocks: 1`이 나옵니다. 재생을 멈추고 **Vector Model**을 비운 뒤 다시 실행하면 `Neural blocks: 0`이 나옵니다. 0은 패킷 실패를 뜻하지 않습니다. 값이 128개 미만이면 예측을 건너뛰고, 128개여도 [더 작은 표현](compression.md)을 선택할 수 있습니다.
 
 ## 예측 과정 {#prediction}
 

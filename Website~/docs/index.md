@@ -2,7 +2,7 @@
 
 ANDC is a Unity library for encoding a set of values into one packet per update. A packet can contain exact IDs, sensor readings with an error limit and joint rotations. The library does not send packets or schedule playback.
 
-[Encode your first packet](quickstart.md) with ANDC 0.3.0. The example needs no trained model. It stores a sequence number and 64 levels in **93 bytes**. Change just one level and the packet can take **285 bytes**.
+[Encode your first packet](quickstart.md) with ANDC 0.4.0. The example needs no trained model. It stores a sequence number and 64 levels in **93 bytes**. Change just one level and the packet can take **285 bytes**.
 
 ## Choose a path {#choose-a-path}
 
@@ -24,4 +24,4 @@ Both endpoints need the same ordered schema and, if used, the same model. Each p
 
 [C# API](csharp.md) · [HLSL API](hlsl.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](troubleshooting.md)
 
-[Repository](https://github.com/kibalab/ANDC) · [Release 0.3.0](https://github.com/kibalab/ANDC/releases/tag/v0.3.0)
+[Repository](https://github.com/kibalab/ANDC) · [Release 0.4.0](https://github.com/kibalab/ANDC/releases/tag/v0.4.0)
