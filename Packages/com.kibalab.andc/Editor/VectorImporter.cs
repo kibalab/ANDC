@@ -8,7 +8,7 @@ namespace K13A.ANDC.Editor
 {
     internal static class VectorImporter
     {
-        internal static void Import(AssetImportContext ctx, BinaryReader reader)
+        internal static void Import(AssetImportContext ctx, BinaryReader reader, bool quantizeCorrections)
         {
             var file = reader.BaseStream;
             int featureCount = reader.ReadInt32();
@@ -46,6 +46,7 @@ namespace K13A.ANDC.Editor
             string id = BitConverter.ToString(sha.ComputeHash(file), 0, 8).Replace("-", "");
             var model = ScriptableObject.CreateInstance<ANDCVectorModel>();
             model.Initialize(id, featureCount, (bits + 31) / 32 * 4, widths, rest, encoder, decoder);
+            model.QuantizeCorrections = quantizeCorrections && !model.Rotations;
             ctx.AddObjectToAsset("model", model);
             ctx.SetMainObject(model);
         }

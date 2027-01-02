@@ -6,6 +6,7 @@ namespace K13A.ANDC
 {
     internal sealed class VectorPredictor
     {
+        internal const int NumericRecordBytes = sizeof(ushort) + sizeof(float);
         private readonly ANDCVectorModel _model;
         private readonly float[] _features;
         private readonly float[] _latent;
@@ -24,7 +25,7 @@ namespace K13A.ANDC
             _model = layout.Field.model;
             _features = new float[_model.Features];
             _latent = new float[2 * _model.LatentSize];
-            _record = 2 + (_model.Rotations ? (layout.ScalarBits(24) + 7) / 8 : 4);
+            _record = _model.Rotations ? 2 + (layout.ScalarBits(24) + 7) / 8 : NumericRecordBytes;
             if (!compact) return;
             _unpacked = new byte[Math.Max(maxBytes, _model.LatentBytes)];
             if (maxBytes != 0)

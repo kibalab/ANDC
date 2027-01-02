@@ -10,6 +10,9 @@ namespace K13A.ANDC.Editor
     [ScriptedImporter(4, "andc")]
     internal sealed class ModelImporter : ScriptedImporter
     {
+        [Tooltip("Use byte corrections for bounded numeric ANDV arrays. Update all decoders before enabling.")]
+        public bool quantizeCorrections;
+
         public override void OnImportAsset(AssetImportContext ctx)
         {
             using var file = File.OpenRead(ctx.assetPath);
@@ -17,7 +20,7 @@ namespace K13A.ANDC.Editor
             string magic = Encoding.ASCII.GetString(reader.ReadBytes(4));
             if (magic == "ANDV")
             {
-                VectorImporter.Import(ctx, reader);
+                VectorImporter.Import(ctx, reader, quantizeCorrections);
                 return;
             }
             if (magic != "AND1" && magic != "AND2") throw new InvalidDataException("Expected AND1, AND2 or ANDV.");
