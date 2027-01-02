@@ -17,6 +17,8 @@ All byte offsets start at zero. Multi-byte numbers are little-endian; bit fields
 | Next | Variable | Present variable blocks in schema order. No bytes for an absent block. |
 | Length − 4 | 4 | IEEE CRC32 of all preceding bytes |
 
+To locate the directory, add `ceil(fixedBits / 8)` to the offset after the optional mask. Sum the following widths over **all fixed fields**. A Bool uses one bit. Otherwise start with `p = schema.FieldBits(i)`; for FixedBudget use the smaller of that value and the packet cap. Raw fixed mode or `p = 32` uses 32 bits per component, including all four quaternion components. Otherwise use `2 + 3p` bits per quaternion and `p` bits per component for other types.
+
 A variable block starts with `mode:u8` and **decoded** `byteLength:u16`. Subtract consecutive directory offsets for its encoded length, using the end of the directory as the first start. An empty present block has a prefix; a missing block does not.
 
 | ID | Mode | Body |
@@ -59,6 +61,12 @@ The complete packet in byte order (decimal offsets, inclusive):
 - `2A 00 00 00` is sequence 42. `59 00` puts the exclusive end at byte 89, immediately before the CRC.
 - Offset 22 contains mode 2. `00 01` means 256 **decoded** bytes. The 64 one-byte levels begin at offset 25.
 
+After encoding the original ramp in `ChannelLoopback.Start`, print the first 32 bytes. Changing the target or keys changes the fingerprint.
+
+```csharp
+Debug.Log(System.BitConverter.ToString(packet, 0, 32));
+```
+
 ## Compact variants {#compact-variants}
 
 Both variants have an 8 B fingerprint and a trailing 4 B CRC32. Neither contains magic, a total length, presence bits or a field directory. Keep the actual packet length. Fields must be present and have their full schema size.
@@ -68,7 +76,7 @@ Both variants have an 8 B fingerprint and a trailing 4 B CRC32. Neither contains
 | Compact/1 | Fixed slots; optionally a final model latent and four-byte joint corrections |
 | Compact/2 | One control byte, fixed slots and one required final model array or its fallback |
 
-For Compact/2, test special controls first: 16 means packed array, 20 raw array, 24 raw fixed fields and raw array. For predicted rotations, bit 7 adds an absolute joint mask and replacement values; bits 6–5 select the schedule; bit 4 is clear; bits 3 and 2 select masked and narrow corrections; bits 1–0 count saved exponent bytes. Absolute replacements cannot use narrow corrections.
+For Compact/2, test special controls first: 16 means packed array, 20 raw array, 24 raw fixed fields and raw array. Control 28 is numeric only. For predicted rotations, bit 7 adds an absolute joint mask and replacement values; bits 6–5 select the schedule; bit 4 is clear; bits 3 and 2 select masked and narrow corrections; bits 1–0 count saved exponent bytes. Absolute replacements cannot use narrow corrections.
 
 ### Optional quantized corrections {#numeric-corrections}
 
@@ -76,11 +84,25 @@ Update CPU decoders and rebuild GPU shaders **before enabling** this option. Ena
 
 Compact/2 byte 8 selects the representation. After the fixed fields and latent, control 0 carries zero or more `index:u16le, value:f32le` records. Control 28 (`0x1C`) carries one or more of the following records, ending immediately before the four-byte CRC:
 
-| Total scalar components | Index | Absolute value |
+| Total scalar components | Index | Quantized replacement code |
 | --- | --- | --- |
 | 1–256 | u8 | u8 |
 | 257–1,024 | u16le | u8 |
 
-Indices count scalar components from zero, including vector axes, and strictly increase. Reconstruct each code as `min + code * ((max - min) / 255)`. This mode applies only to bounded numeric arrays with at most eight bits of packed precision, not rotations. The encoder verifies every replacement and falls back if one fails or packing is smaller. For 128 floats and a 12 B latent with no fixed fields, five corrections cost 35 B instead of 55 B. Dense packing still takes 141 B.
+Indices count scalar components from zero, including vector axes, and strictly increase. Reconstruct each code as `min + code * ((max - min) / 255)`. This mode applies only to bounded numeric arrays with at most eight bits of packed precision, not rotations. The encoder verifies every replacement and falls back if one fails or packing is smaller. For 128 floats and a 12 B latent with no fixed fields, five corrections cost 35 B instead of 55 B. At 8 bits per value, dense packing takes 141 B.
 
 The schema distinguishes versions. Do not guess a layout from the first byte. For residual token packing, exponent recovery and the canonical fingerprint, see the [bit-level specification](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Documentation~/Data.md) and [schema implementation](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Runtime/Data/ANDCSchema.cs).
+
+## Dedicated pose packets {#dedicated-pose}
+
+The [dedicated codec](poses.md) writes a 32 B prefix, not the four-character model file signature. There is no embedded length or CRC. Check both length and integrity in your transport.
+
+| Offset | Contents |
+| --- | --- |
+| 0–2 | ASCII `AN` followed by byte 1 or 2 |
+| 3 | AND1: latent width K. AND2: number of corrections sent |
+| 4–11 | First eight bytes of the SHA-256 digest of the model file |
+| 12–23 | Hips local position xyz, three Float32 values |
+| 24–31 | Normalized Hips rotation xyzw, four signed Int16 values scaled by 32,767 |
+
+AND1 appends K bytes. AND2 appends the model-sized latent and 4 B per correction. [Packing and padding](https://github.com/kibalab/ANDC/blob/v0.3.0/Packages/com.kibalab.andc/Documentation~/Humanoid.md#format-and-limits)

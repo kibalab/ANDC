@@ -13,16 +13,16 @@ These results use the [quickstart](quickstart.md) sequence number and 64 levels 
 | `i / 63f` for i = 0…63 | Packed | 64 B | 93 B |
 | Same ramp, first element set to 1.5 | Raw | 256 B | 285 B |
 
-The 29 B difference between the body and the packet covers framing, the sequence and metadata. The outlier cannot be represented in [0, 1]. The encoder keeps the original floats instead of clipping the value. With a 100 B limit the first two packets fit; the third is rejected. Outliers affect a whole block, so grouping channels with similar ranges can help.
+The [29 B overhead](packets.md#trace-the-93-b-example) is 16 B for the header, 4 for the sequence, 2 for the directory, 3 for the block prefix and 4 for CRC. The outlier cannot be represented in [0, 1]. The encoder keeps the original floats instead of clipping the value. With a 100 B limit the first two packets fit; the third is rejected. Outliers affect a whole block, so grouping channels with similar ranges can help.
 
 ## How a standard block is chosen {#how-a-standard-block-is-chosen}
 
-1. Start with raw bytes. Scan exact representations allowed by the [target](schema.md). A repeated element can become a constant immediately. Other candidates include small palettes, integer offsets and sparse nonzero elements.
-2. For a full array with a model, try a quantized prediction. The latent data **plus corrections** must beat both the planned lossless size and the packed size.
+1. Start with raw bytes. Scan exact representations allowed by the [target](schema.md). If all elements are identical, the encoder can store one constant and stop. Other candidates include small palettes, integer offsets and sparse nonzero elements.
+2. For a full array with a model, try a quantized prediction. The latent data **plus corrections** must beat both the planned lossless size and the packed size. If it does, write the prediction and stop. Otherwise continue to step 3.
 3. Try packed values if they are smaller and meet the policy. For eligible CPU blocks the encoder can also attempt LZ4 if packing did not win.
 4. Otherwise emit the selected lossless representation. This ordered search does not enumerate every possible encoding.
 
-If one fixed scalar fails quantization, standard packets switch **all fixed scalars** to raw widths. This does not force variable blocks to become raw. If the result exceeds the byte budget, only `FixedBudget` fields can lose precision on retry. The encoder reuses unchanged blocks.
+If one fixed scalar fails quantization, standard packets switch **all fixed scalars** to raw widths. This does not force variable blocks to become raw. If the result exceeds the byte budget, only `FixedBudget` fields can lose precision on retry. This retry reuses blocks from the same encode, never from a previous packet.
 
 ## Uniform quantization {#uniform-quantization}
 
