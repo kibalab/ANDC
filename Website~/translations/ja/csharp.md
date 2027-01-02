@@ -1,6 +1,6 @@
 # C# API
 
-アセンブリから `K13A.ANDC` を参照し、同名の名前空間をインポートします。インデックスは 0 始まりです。独立した処理ごとにスキーマ、ストリーム、フレーム、バッファーを一度だけ作成します。[実装例](streaming.md)
+`using K13A.ANDC;` を追加してメソッド内で実行します。フィールド番号は 0 始まりです。ストリームと渡すフレームは同じスキーマインスタンスを使います。[送受信の例](streaming.md)
 
 ## ANDCField / ANDCProfile {#definition}
 
@@ -29,6 +29,8 @@ var schema = new ANDCSchema(DecoderTarget.Portable, field);
 
 `Compact(target, maxCorrections, fields)` と `BoundedCompact(target, fields)` は固定構成用です。対応付けた回転には `ANDCVectorModel` を渡して `CompactPose(model, maxCorrections, thresholdDegrees, target)` または `BoundedPose(model, maxDegrees, target)` を使います。`IsCompact`、`IsBoundedCompact`、`MaxCorrections` で確認できます。[形式の違い](architecture.md#formats)
 
+`FieldBits(i)` は上限に合わせて調整する前の精度であり、送信バイト数ではありません。回転をパックするには省略した成分の番号にさらに 2 ビット必要です。
+
 ## ANDCFrame {#frame}
 
 | 呼び出し | 動作 |
@@ -41,7 +43,9 @@ var schema = new ANDCSchema(DecoderTarget.Portable, field);
 
 ## ANDCStream {#stream}
 
-```csharp
+以下はシグネチャです。短いエンコードのオーバーロードはバッファー全体を上限とします。
+
+```text
 bool TryEncode(ANDCFrame source, byte[] packet, out int written)
 bool TryEncode(ANDCFrame source, byte[] packet, int offset, int budget, out int written)
 bool TryDecode(byte[] packet, int length, ANDCFrame destination)
@@ -50,9 +54,9 @@ bool TryDecode(byte[] packet, int offset, int length, ANDCFrame destination)
 
 位置と長さはバイト単位です。エンコード失敗時は false と長さ 0 を返すため、古いバッファーを送らないでください。デコード失敗時は直前のフレームを保持します。成功時は存在する項目だけでなくフレーム全体を置き換えます。誤差制限付きポーズの `Search` の既定値は `PoseSearch.Adaptive` です。
 
-**Compact/2 の予測器（0.3.0）。** 単一の誤差制限付きスキーマで `WithAlternatives(params ANDCVectorModel[] models)` を一度呼びます。新しいスキーマでは先頭のモデルが 0 番で、異なる候補が 1～3 個続きます。戻り値から両フレームとストリームを作成します。`0 <= i < schema.CandidateCount` の範囲で、送受信間の照合には番号ではなく `schema.Candidate(i).Fingerprint` を使います。[例と一致条件](models.md#model-selection)
+**Compact/2 の予測器（0.3.0）。** `BoundedCompact` または `BoundedPose` で作ったスキーマで `WithAlternatives(params ANDCVectorModel[] models)` を一度呼びます。新しいスキーマでは先頭のモデルが 0 番で、異なる候補が 1～3 個続きます。戻り値から両フレームとストリームを作成します。`0 <= i < schema.CandidateCount` の範囲で、送受信間の照合には番号ではなく `schema.Candidate(i).Fingerprint` を使います。[例と一致条件](models.md#model-selection)
 
-- `SelectionInterval` の既定値は 1 で、毎回探索します。30 なら選んだモデルを続く最大 29 回のエンコードで再利用します。バイト上限に収まらなければすぐに再探索します。
+- `SelectionInterval` の既定値は 1 で、毎回探索します。30 なら選んだモデルを次の最大 29 回のエンコード成功まで再利用します。バイト上限に収まらなければすぐに再探索します。
 - `LastCandidate` は Compact のエンコードまたはデコード成功直後にだけ参照してください。初期値は −1 です。失敗しても新しい候補は示しません。
 - `QuantizeCorrections` は先頭モデルの設定で初期化され、送信ストリームで変更すると全候補に適用されます。[数値の補正値を 8 ビットで格納](packets.md#numeric-corrections)する設定で、回転の精度は変わりません。先に受信側を更新してください。
 
