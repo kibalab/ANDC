@@ -6,6 +6,7 @@ docsLabel:
   ko: 개발자 문서
   ja: 開発者ドキュメント
 url: https://kibalab.github.io/ANDC/
+logo: logo.svg
 accent: "#176a61"
 locale: en
 locales:
