@@ -32,6 +32,14 @@ var schema = new ANDCSchema(DecoderTarget.Gpu, field);
 
 The input width must match the field. A 128-column model can represent 128 floats or 64 two-component vectors with the same lane order. A shorter standard array bypasses prediction. The deployed encoder checks the field's `tolerance`, not the trainer's `--tolerance`.
 
+## Compare profiles in Unity {#profile-analyzer}
+
+Open **ANDC > Profile Analyzer**. Use a recording you did not train on. Select Humanoid clips with their rig and sample rate, a matching `.andcposes` file, or a headerless CSV of fixed-width 0..1 controls. Pose recordings contain local joint rotations only. Analysis uses constant hips (position 0,1,0 and identity rotation), not measured root movement.
+
+Choose up to four compatible models. The analyzer tests them separately and as a group (first model first). Controls include an untrained packed baseline. Use the same selection interval and numeric Q8 setting as the sender. **Packet Limit** applies to ANDC alone; zero uses the schema maximum. An optional framing preset adds overhead for comparison and may enable pose retries. It does not simulate other traffic.
+
+Run **Analyze**. Each accepted packet is decoded and checked against your absolute component or angular limit. Ranking favors zero violations, then fewer rejections, lower P99, peak and mean packet size. No model is recommended without full acceptance and mean savings. Percentiles and savings describe accepted samples only. Editor CPU times exclude input loading, rendering and network latency. **Export CSV** separates packet, framing and reference bytes. Repeat with another recording before deploying.
+
 ## Learn a humanoid pose {#learn-a-humanoid-pose}
 
 Use **ANDC > Export Training Poses** with a Humanoid Animator and representative clips. Save `train.andcposes` and export separate clips on the same rig to `holdout.andcposes`. Each `ANDP` row contains ordered, non-Hips local rotations. Hips and root motion are not learned.
