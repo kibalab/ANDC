@@ -308,3 +308,38 @@ rotations. From an x64 MSVC developer shell with the Windows SDK:
 cl.exe /EHsc /O2 /std:c++17 /FoValidation~/Results/GpuCost.obj /FeValidation~/Results/GpuCost.exe Validation~/GpuCost.cpp d3d11.lib dxgi.lib d3dcompiler.lib
 & './Validation~/Results/GpuCost.exe' 'Packages/com.kibalab.andc/Shaders/ANDCData.cginc' 'Validation~/Results/Adaptive128.gpu' 'Validation~/Results/Linear128.gpu'
 ```
+
+## Recording validation
+
+Use separate, authorized training and evaluation takes. Export headerless CSV rows
+in identical channel order, one frame per row, normalized to [0, 1]. For percentage
+weights divide by 100 before training and probing. Do not include timestamps.
+Do not use evaluation takes to adjust the predictor. The .002 bound corresponds
+to 0.2 percentage points. Keep recordings, logs and models outside version control.
+
+From the repository root, using the validation project:
+
+```powershell
+$lab = (Resolve-Path 'Validation~').Path
+$train = 'Packages/com.kibalab.andc/Tools~/train_vectors.py'
+python -B $train "$lab/Results/take-train.csv" "$lab/Assets/Generated/Take.andc" --test "$lab/Results/take-test.csv" --bytes 12 --tolerance .002
+& $unity -batchmode -quit -force-d3d11 -projectPath $lab -executeMethod RecordingProbe.Run -andcRecording Results/take-test.csv Assets/Generated/Take.andc -logFile "$lab/Logs/take.log" | Out-Null
+```
+
+The probe decodes every packet in native Unity and fails on a missing frame or
+out-of-bound component. It compares a standard model-free stream with Compact/2,
+including all ANDC overhead. The latter saves 12 B of framing in addition to any
+model gains. These are not TSMP network sizes or GPU timings.
+
+**Synthetic smoke test only.** Run `python -B Validation~/controls.py` and repeat
+the commands for `lights` and `shapes` instead of `take`. Both have 4,000 training
+and 1,200 subsequent test frames from the same smooth generator. These tests do
+not contain real show data or the outliers injected in the lighting stress test.
+
+| Channels | Model-free mean / max B | Compact mean / max B | Compact max error |
+| --- | --- | --- | --- |
+| 128 lights | 153 / 153 | 25 / 25 | .0009941 |
+| 64 shape controls | 84.53 / 89 | 25 / 25 | .0013523 |
+
+Neither predictor needed a correction on these particular test sequences.
+Keep the packed fallback budget even if a rehearsal produced no corrections.
