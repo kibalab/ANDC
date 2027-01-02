@@ -1,10 +1,10 @@
 # Benchmark results
 
-These are [recorded validation runs](https://github.com/kibalab/ANDC/blob/main/Validation~/ANDC.md#measurements) on Unity 2022.3.22f1, Windows x64 Mono Player, Direct3D 11, i9-13900K and RTX 4090. The first table uses synthetic inputs. Timings cover C# even for the Gpu target, not shader execution, network latency or rendering.
+The first table summarizes [recorded validation runs](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#measurements) on Unity 2022.3.22f1, Windows x64 Mono Player, Direct3D 11, i9-13900K and RTX 4090. Inputs were synthetic. Timings cover C# even for the Gpu target, not shader execution, network latency or rendering.
 
 ## Size and time {#size}
 
-B means bytes. Triples are minimum / mean / maximum. One number means constant size. Savings = 1 − total packet bytes / total input bytes. Packet sizes include framing but exclude the shared model and schema.
+B means bytes. In the packet column, triples are minimum / mean / maximum. One number means constant size. Savings = 1 − total packet bytes / total input bytes. Packet sizes include framing but exclude the shared model and schema.
 
 | Input | Raw B | Packet B | Saved | Encode / decode (µs) |
 | --- | ---: | ---: | ---: | ---: |
@@ -14,6 +14,8 @@ B means bytes. Triples are minimum / mean / maximum. One number means constant s
 | Mixed (Cpu), mean source | 5,116 | 1,465 / 1,535.62 / 1,615 | 69.98% | 39.93 / 11.84 |
 | 340 B budget, 4,096 updates | 1,540 | 337 | 78.12% | 25.65 / 7.55 |
 
+The table uses standard packets. Compared with Compact/2, the difference includes framing, not just prediction. For a test without the original recordings, run [the three-input measurement](measurement.md).
+
 ## Error and headroom {#error}
 
 - **Lighting:** 1,153 of 1,200 unseen inputs used the predictor. Mean absolute error was 0.000108; peak 0.001986 against a limit of 0.002. The peak packet took **3.7 times the mean**. A 42 B budget would not accommodate it.
@@ -21,7 +23,7 @@ B means bytes. Triples are minimum / mean / maximum. One number means constant s
 
 **Compact/2, separate Editor run.** On 1,200 synthetic lighting updates with 12 modified channels, [quantized corrections](packets.md#numeric-corrections) reduced mean size from 99.34 to 51.40 B. The peak stayed at 141 B. Mean absolute error rose from 0.000429 to 0.000513, still with no violations of the 0.002 limit. Budget for the peak, not the mean. [Method](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#optional-compact2-numeric-corrections)
 
-**Model choice matters.** In a separate test of 520 recorded lighting cue states, the original predictor averaged 141 B against 80.20 B without a model. A predictor trained to select channels averaged 49.72 B (peak 127 B). These are cue states, not continuous DMX. [Independent recordings and limitations](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#channel-selection-on-independent-traces)
+**Model choice matters.** In a separate test of 520 recorded lighting cue states (36 B selection budget, 20 B latent), the original predictor averaged 141 B against 80.20 B without a model. A predictor trained to select channels averaged 49.72 B (peak 127 B). These are cue states, not continuous DMX. [Independent recordings and limitations](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#channel-selection-on-independent-traces)
 
 ## Continuous run {#continuous}
 

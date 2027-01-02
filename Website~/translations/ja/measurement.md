@@ -2,12 +2,18 @@
 
 ## エンコードの成功と失敗を集計する {#measure-accepted-and-rejected-updates}
 
-[最初の例](quickstart.md)のスキーマを使います。ここでの `capture` は、同じスキーマで作成し、入力値を設定した `ANDCFrame` を順に列挙できるコレクションです。ライブストリームを計測する場合は、収録前にアナライザーを一つ作成し、更新のたびに入力フレームを再利用する前に `Measure` を呼び出します。
+[`ChannelLoopback.Start`](quickstart.md#run-a-round-trip) で `levels` を最初の等差列に戻し、メソッドの末尾に追加します。3 種類の入力で同じ `schema` と 160 B の上限を使います。
 
 ```csharp
+var outlier = (float[])levels.Clone();
+outlier[0] = 1.5f;
 var stats = new ANDCAnalyzer(schema);
-foreach (var frame in capture)
-    stats.Measure(frame, budget: 160);
+foreach (var sample in new[] { new float[64], levels, outlier })
+{
+    if (!source.TrySet(0, 42) || !source.TrySetArray(1, sample))
+        throw new System.InvalidOperationException("Bad sample");
+    stats.Measure(source, budget: 160);
+}
 
 Debug.Log($"Accepted {stats.Frames}, rejected {stats.Rejected}");
 if (stats.Frames > 0)
@@ -17,6 +23,8 @@ if (stats.Frames > 0)
     Debug.Log($"Field 1: peak {stats[1].PeakError}, violations {stats[1].Violations}");
 }
 ```
+
+出力は `Accepted 2, rejected 1` です。33 B と 93 B の平均は 63 B です。285 B は上限を超えるため平均に含まれません。
 
 `Measure` は計測用にエンコードとデコードをもう一度行います。エンコードに失敗すると false を返し、`Rejected` を増やします。転送時間、次のフレームの待ち時間、シェーダーの実行時間は計測しません。ログは計測後に出力します。組み込みのアナライザーは既定の設定で新しいストリームを作ります。`PoseSearch` を比較する場合は、それぞれの設定でストリームを実行し、戻り値の長さと失敗回数を集計してください。
 
@@ -33,8 +41,10 @@ if (stats.Frames > 0)
 
 学習に使っていない同じ入力を、同じ許容誤差とバイト数の上限で再生します。デコーダーのターゲットを固定し、まずモデルなし、次にモデルありで計測します。設定ごとに新しいスキーマとフレームを使います。大きなフレームが除外されただけでも平均値は下がるため、サイズと一緒に失敗回数も報告してください。
 
-例えば元の 260 B が 93 B になると、削減率は 64.23%（圧縮比 2.80:1）です。一方、33 B の定数パケットしか上限に収まらなければ、平均サイズは小さく見えても、肝心の変化している信号が届いていません。
+上の例で `Savings` は `1 − (33 + 93) / (2 × 260) = 75.77%` です。新しいアナライザーで上限を 300 B にして再実行すると全件が通ります。`1 − 411 / 780 = 47.31%` に下がりますが、今度は三つとも復元できます。
 
 ## 想定と異なる結果が出たとき {#diagnose-unexpected-results}
+
+`Violations` が 0 でも `Rejected` が増えるなら `schema.MaxPacketSize` で再実行します。拒否された入力は誤差ゼロではなく計測対象外です。
 
 [症状別の対処](troubleshooting.md) · [計測結果との比較](benchmarks.md)

@@ -15,8 +15,9 @@ Start with the [first packet](quickstart.md) and no transport. Then restore your
 
 ## Isolate the failing step {#isolate}
 
-1. **No namespace:** check the package path and assembly reference. Use one package copy. Python cannot fix a Unity assembly error.
-2. **Unexpected sizes:** retry at `MaxPacketSize`. Compare a constant input, a ramp and a single outlier. Check `Rejected`, actual length and [block choices](compression.md). Do not count stale output after failure.
-3. **Only shaders fail:** compare the actual byte length and first four bytes with the CPU packet. Disable sRGB conversion, filtering and mipmaps. Recreate the layout after a schema change. Use the [correct include](hlsl.md).
+1. **`K13A.ANDC` not found:** check the [installed package](quickstart.md#install-the-package). If the script uses an asmdef, add `K13A.ANDC` to its assembly references.
+2. **`Check the byte budget and control count.`** The Data Loopback sample disables itself after this error. Restore 64 controls, set the budget to 160 B, use values in [0,1] and restart Play Mode. Compare [block sizes](compression.md) before lowering the budget.
+3. **Only the shader fails:** send the same 93 B ramp to C# and the [Read Field shader](shaders.md). Validate CRC first. If valid, expect 1 at pixel 63 of field 1, not at pixel 0: the ramp starts at zero.
+4. **No Profile Analyzer or `--method channels`:** check that both the Unity package and the [training folder](training.md#setup) use 0.4.0 or later. Updating Unity does not replace a separate copy of the trainers.
 
 For an [issue](https://github.com/kibalab/ANDC/issues), include Unity version, platform, target, field order and policies, model fingerprint, byte budget, actual length and a small synthetic reproduction. Do not include private recordings.

@@ -16,12 +16,10 @@ flowchart TD
     Decode -->|false| Keep["Keep last"]
 ```
 
-Both streams use the same `ANDCSchema` definition and any weights it references. `ANDCStream.TryEncode` must fit the byte budget. Only a successful `ANDCStream.TryDecode` replaces the destination `ANDCFrame`.
-
 1. **Collect.** A frame holds raw values and a presence bit for each field. Changing the source array after a setter returns does not change the frame.
 2. **Plan.** Fixed fields share a layout. For each variable field the encoder looks for an exact representation, such as one repeated value. It compares eligible predictions including their correction bytes with exact and packed sizes. It can still choose packing or an exact block without using a model. See [decision order](compression.md#how-a-standard-block-is-chosen).
 3. **Fit.** The budget includes the header and checksum. Only `FixedBudget` fields can lose precision to fit. If the update cannot fit, the encoder returns false instead of silently dropping a field or weakening a bound.
-4. **Read.** C# validates in scratch storage before replacing the destination frame. A shader instead opens a view, [checks the CRC](hlsl.md) and fetches selected values on demand. The CRC detects corruption, not the identity of the sender.
+4. C# validates the packet in scratch storage. A failed decode leaves the previous frame intact. In a shader, opening a view does not check the CRC. [Call `ANDCCheckCrc`](hlsl.md#data) separately before using unverified bytes.
 
 ## Which format? {#formats}
 

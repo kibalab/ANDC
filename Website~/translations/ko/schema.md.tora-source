@@ -28,6 +28,8 @@ Use 1 to 256 nonblank, unique keys. Comparison is ordinal and case-sensitive. Th
 
 Capacity is a maximum for standard packets. `FieldCapacity(i)` returns **bytes**, even for numeric arrays. The schema constructor rejects a worst-case packet larger than 65,535 B. Split oversized schemas before allocating a stream.
 
+Example: `new ANDCField("levels", FieldType.Float32Array, 64)` holds 64 elements, so `schema.FieldCapacity(i)` is 256. The string array `["A", "한"]` requires 10 bytes: 2 for the count, 4 for two lengths and 4 for the text.
+
 ## Pick a policy for each field {#pick-a-policy-for-each-field}
 
 - **Lossless** preserves the original bytes, including floating-point bit patterns. This is the default and the only policy for booleans, integers, strings and raw bytes.
@@ -35,6 +37,8 @@ Capacity is a maximum for standard packets. `FieldCapacity(i)` returns **bytes**
 - **FixedBudget** starts at `bits` per component (default 12, range 2 to 24). Under pressure, standard packets can lower the shared precision cap for these fields. It is neither a packet size guarantee nor an error guarantee.
 
 ## Specify the error in the right units {#specify-the-error-in-the-right-units}
+
+In a C# method with `using K13A.ANDC;`:
 
 ```csharp
 var position = new ANDCField("position", FieldType.Vector3)
@@ -57,6 +61,4 @@ If coordinates are in meters, this limits the position error to 1 mm in total. W
 | `Euclidean` | Length of each vector difference, or one norm for the entire `Float32Array` |
 | Quaternion | Shortest rotation angle in degrees, treating q and −q as equal |
 
-Only bounded numeric `Cpu` and `Gpu` fields support nondefault metrics. Set a nonzero `absoluteFloor` if relative error near zero would otherwise require exact reproduction. For an array norm, the encoder divides the tolerance by the square root of capacity to obtain a conservative component limit.
-
-For fixed shape data and a known model, compare [Compact layouts](poses.md) before choosing a packet budget.
+`Relative` and `Euclidean` require `ErrorBounded` on a `Cpu` or `Gpu` schema and cannot be used with quaternions. For `Relative`, set `absoluteFloor` above zero if tiny inputs need not be exact. For `Euclidean` on a `Float32Array`, bit selection uses the square root of capacity, even for shorter arrays.

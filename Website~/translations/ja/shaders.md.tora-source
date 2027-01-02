@@ -1,13 +1,14 @@
-Tora translation review v1 eb767bf21475e8e814f3647dfa9e88fdd96a68bb76dcbd0c18f5368776040b39
+Tora translation review v1 ae7055c90ab2cf8d46481109cc63068a0dd8dfeb7b8ae9e167726d202272bb30
 # Shader decoding
 
-For standard or Compact data, use `DecoderTarget.Gpu` or `Portable` and `ANDCData.cginc`. A `Cpu` schema may contain sequential compression modes that the shader cannot read. Portable is standard-only.
+Use `ANDCData.cginc` with `Gpu` for standard or Compact packets. `Portable` supports standard packets only. `Cpu` can select modes that a shader cannot decode. For dedicated AND1/AND2 poses, use [the other include](#dedicated-pose-format).
 
 ## Bind the layout and packet {#bind-the-layout-and-packet}
 
-Use the [quickstart](quickstart.md) schema and a material with the **ANDC/Read Field** shader. Create the textures once. Check that the computed width fits `SystemInfo.maxTextureSize`.
+Append this one-shot test to [`ChannelLoopback.Start`](quickstart.md#run-a-round-trip) after the CPU result, using the original ramp. Run it in the Unity Editor with a graphics device that supports floating-point render textures. It reads the same `packet` at offset zero.
 
 ```csharp
+var material = new Material(Shader.Find("ANDC/Read Field"));
 var layout = ANDCShaderLayout.Create(schema);
 int width = (schema.MaxPacketSize + 3) / 4;
 var texture = new Texture2D(width, 1, TextureFormat.RGBA32, false, true)
@@ -18,19 +19,40 @@ var texture = new Texture2D(width, 1, TextureFormat.RGBA32, false, true)
 var upload = new byte[width * 4];
 material.SetTexture("_ANDCSchema", layout);
 material.SetTexture("_ANDCPacket", texture);
-```
 
-After a successful encode, upload the packet with its **actual** length. The first four bytes occupy the first pixel in RGBA order. Use linear color, no mipmaps and no texture compression. Padding fills the texture, not the packet.
-
-```csharp
 System.Buffer.BlockCopy(packet, 0, upload, 0, size);
 texture.LoadRawTextureData(upload);
 texture.Apply(false, false);
 material.SetInteger("_PacketBytes", size);
 material.SetInteger("_Field", 1);
+var target = RenderTexture.GetTemporary(64, 1, 0, RenderTextureFormat.ARGBFloat,
+    RenderTextureReadWrite.Linear);
+var pixels = new Texture2D(64, 1, TextureFormat.RGBAFloat, false, true);
+var previous = RenderTexture.active;
+try
+{
+    Graphics.Blit(null, target, material);
+    RenderTexture.active = target;
+    pixels.ReadPixels(new Rect(0, 0, 64, 1), 0, 0);
+    float gpuPeak = 0f;
+    for (int i = 0; i < 64; i++)
+        gpuPeak = Mathf.Max(gpuPeak, Mathf.Abs(pixels.GetPixel(i, 0).r - levels[i]));
+    Debug.Log($"GPU peak error {gpuPeak:F6}");
+}
+finally
+{
+    RenderTexture.active = previous;
+    RenderTexture.ReleaseTemporary(target);
+    Destroy(pixels);
+    Destroy(texture);
+    Destroy(layout);
+    Destroy(material);
+}
 ```
 
-Blit this material to a 64 × 1 floating-point render target. Pixel x reads element x of field 1; its red channel should approximate `x / 63`. `_PacketBytes = 0` is allowed only for the standard layout, whose header includes the length. Destroy runtime textures on teardown. Recreate the layout after changing a schema or model.
+On D3D11 the result was `GPU peak error 0.001867`. Pixel 0 reads zero, pixel 63 reads one. If every pixel is zero, check that field 1 is present and that the byte count is `size`, not the array capacity. For received data, first set `_Field` to −1 and blit to a 1 × 1 target. A red value of 1 means the packet passed the header and CRC checks. Set `_Field` back to 1 and blit again to the 64 × 1 target.
+
+For streaming, reuse the material, layout and textures. Upload the new bytes in linear RGBA order without mipmaps, and pass the unpadded length. Only the sample shader can infer a standard packet's length with `_PacketBytes = 0`. Do not call `ReadPixels` per frame just to use the result in another shader. In a Player, reference the shader from a serialized material so it is included in the build.
 
 ## Read one element in HLSL {#read-one-element-in-hlsl}
 
@@ -70,6 +92,8 @@ For a custom packet buffer, define `ANDC_WORD(origin, word)` before including th
 
 Use the material with a **dedicated** `ANDCCodec`, not `CompactPose`. Prepare these buffers once for an imported `ANDCModel model`:
 
+Set `material` to a material using **ANDC/Decode Pose**. `hipsPosition` and `hipsRotation` are the Hips transform's local values. `rotations` is the `Quaternion[]` from [the rig example](poses.md#use-the-stream-directly).
+
 ```csharp
 var codec = new ANDCCodec(model);
 var bytes = new byte[model.PacketSize];
@@ -95,4 +119,4 @@ if (codec.TryEncode(hipsPosition, hipsRotation, rotations, bytes, out int used))
 }
 ```
 
-For received bytes, verify integrity and length before padding. Reject a missing validity flag, non-finite components or zero rotations before replacing a good pose. On teardown, release and destroy `output` and destroy `input`. The model owns the weights. [HLSL functions](hlsl.md#pose)
+For received bytes, verify integrity and length before padding. Reject a missing validity flag, non-finite components or quaternions with four zero components before replacing a good pose. On teardown, release and destroy `output` and destroy `input`. The model owns the weights. [HLSL functions](hlsl.md#pose)

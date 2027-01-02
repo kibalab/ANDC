@@ -4,9 +4,7 @@
 
 ## 실시간 스트림의 전송량 계산하기 {#stream-budget}
 
-초당 60회, 매번 93 B를 보내면 전송 계층의 오버헤드를 제외하고 5,580 B/s(44.64 kbit/s)가 필요합니다. 고정 전송률을 뜻하지는 않습니다. 실제 스트림에서는 전송한 패킷 길이의 합을 경과 시간으로 나누고 [거부된 업데이트](measurement.md)는 따로 집계하세요. 순간적으로 큰 패킷이 문제가 된다면 패킷당 바이트 한도를 둡니다.
-
-ANDC는 업데이트를 큐에 쌓지 않습니다. 애플리케이션이 늦게 도착한 패킷을 건너뛰어도 다음 패킷은 독립적으로 복원됩니다. 다만 건너뛴 패킷에만 있던 일회성 이벤트까지 복구되지는 않습니다.
+초당 60회, 매번 93 B를 보내면 전송 계층의 오버헤드를 제외하고 5,580 B/s(44.64 kbit/s)가 필요합니다. 고정 전송률을 뜻하지는 않습니다. 실제 스트림에서는 전송한 패킷 길이의 합을 경과 시간으로 나누고 값 설정 실패와 [인코딩 거부](measurement.md)를 따로 집계하세요. 순간적으로 큰 패킷이 문제가 된다면 패킷당 바이트 한도를 둡니다.
 
 ## 버퍼 중간부터 기록하기 {#write-at-an-offset}
 
@@ -89,7 +87,26 @@ public sealed class ChannelReader
 }
 ```
 
-시퀀스 1, 2, 3에 각각 `[0.5f]`, `null`, `Array.Empty<float>()`를 전송해 보세요. 2번은 `Sequence`만 갱신하고 레벨 한 개를 유지합니다(`HasLevels == false`). 3번은 빈 배열을 받아 레벨을 비웁니다(`HasLevels == true`). 읽기에 실패하면 외부에 노출된 상태는 바뀌지 않습니다.
+위 클래스를 각각 `ChannelWriter.cs`와 `ChannelReader.cs`에 넣습니다. `schema`가 선언된 [`ChannelLoopback.Start`](quickstart.md#run-a-round-trip) 끝에 다음 테스트를 추가하세요.
+
+```csharp
+var writer = new ChannelWriter(schema);
+var reader = new ChannelReader(schema);
+var buffer = new byte[8 + schema.MaxPacketSize];
+var updates = new float[][] { new[] { 0.5f }, null, System.Array.Empty<float>() };
+for (int i = 0; i < updates.Length; i++)
+{
+    if (!writer.Write(i + 1, updates[i], buffer, 8, 100, out int length) ||
+        !reader.Read(buffer, 8, length))
+    {
+        Debug.LogError($"Update {i + 1} failed");
+        return;
+    }
+    Debug.Log($"{reader.Sequence}: {reader.HasLevels}, {reader.Levels.Length}");
+}
+```
+
+출력은 `1: True, 1` → `2: False, 1` → `3: True, 0`입니다. 필드를 생략하면 리더가 복사해 둔 값이 남고, 빈 배열을 보내면 지워집니다. 읽기에 실패하면 공개 상태는 바뀌지 않습니다. `TrySetArray` 자체는 null을 거부합니다. null을 생략으로 해석하는 것은 `ChannelWriter`입니다.
 
 디코더는 작업용 메모리에서 패킷을 검사하고 성공한 경우에만 `received`와 저장소를 교환합니다. 실패하면 마지막 성공 프레임이 유지됩니다. 성공하면 필드 존재 여부까지 **통째로 교체**합니다. 생략된 필드의 이전 값을 유지하려면 애플리케이션이 따로 보관하세요.
 

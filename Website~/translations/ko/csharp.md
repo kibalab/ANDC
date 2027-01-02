@@ -1,6 +1,6 @@
 # C# API
 
-어셈블리에 `K13A.ANDC` 참조를 추가하고 같은 이름의 네임스페이스를 가져오세요. 인덱스는 0부터 시작합니다. 독립 작업 단위마다 스키마·스트림·프레임·버퍼를 한 번 생성합니다. [전체 예제](streaming.md)
+`using K13A.ANDC;`를 추가하고 예제를 메서드 안에 넣습니다. 필드 인덱스는 0부터 시작합니다. 한 스트림과 여기에 넘기는 프레임은 같은 스키마 인스턴스를 사용합니다. [송수신 예제](streaming.md)
 
 ## ANDCField / ANDCProfile {#definition}
 
@@ -29,6 +29,8 @@ var schema = new ANDCSchema(DecoderTarget.Portable, field);
 
 `Compact(target, maxCorrections, fields)`와 `BoundedCompact(target, fields)`는 고정 구성용입니다. 매핑된 회전은 `ANDCVectorModel`을 넘겨 `CompactPose(model, maxCorrections, thresholdDegrees, target)` 또는 `BoundedPose(model, maxDegrees, target)`로 만듭니다. `IsCompact`, `IsBoundedCompact`, `MaxCorrections`로 확인하세요. [형식 차이](architecture.md#formats)
 
+`FieldBits(i)`는 예산 조정 전 필드의 정밀도입니다. 전송 바이트 수가 아닙니다. 회전을 패킹할 때는 생략한 성분을 나타내는 2비트도 필요합니다.
+
 ## ANDCFrame {#frame}
 
 | 호출 | 동작 |
@@ -41,18 +43,20 @@ var schema = new ANDCSchema(DecoderTarget.Portable, field);
 
 ## ANDCStream {#stream}
 
-```csharp
+아래는 호출 형식입니다. 짧은 인코딩 오버로드는 버퍼 전체 크기를 예산으로 씁니다.
+
+```text
 bool TryEncode(ANDCFrame source, byte[] packet, out int written)
 bool TryEncode(ANDCFrame source, byte[] packet, int offset, int budget, out int written)
 bool TryDecode(byte[] packet, int length, ANDCFrame destination)
 bool TryDecode(byte[] packet, int offset, int length, ANDCFrame destination)
 ```
 
-오프셋과 길이는 바이트 단위입니다. 인코딩 실패 시 false와 길이 0을 반환하므로 이전 버퍼를 보내지 마세요. 디코딩 실패 시 직전 프레임이 유지됩니다. 성공하면 포함된 필드만 덮는 게 아니라 프레임 전체를 교체합니다. 제한 오차 포즈의 `Search` 기본값은 `PoseSearch.Adaptive`입니다.
+오프셋과 길이는 바이트 단위입니다. 인코딩 실패 시 false와 길이 0을 반환하므로 이전 버퍼를 보내지 마세요. 디코딩 실패 시 직전 프레임이 유지됩니다. 성공하면 포함된 필드만 덮는 게 아니라 프레임 전체를 교체합니다. 오차 제한 포즈의 `Search` 기본값은 `PoseSearch.Adaptive`입니다.
 
-**Compact/2 예측기(0.3.0).** 단일 오차 제한 스키마에서 `WithAlternatives(params ANDCVectorModel[] models)`를 한 번 호출합니다. 반환된 새 스키마의 0번은 기본 모델이고 서로 다른 대안 1~3개가 뒤따릅니다. 이 스키마로 두 프레임과 스트림을 생성하세요. `0 <= i < schema.CandidateCount` 범위에서 송수신 측을 비교할 때는 순번 대신 `schema.Candidate(i).Fingerprint`를 사용합니다. [예제와 일치 조건](models.md#model-selection)
+**Compact/2 예측기(0.3.0).** `BoundedCompact` 또는 `BoundedPose`로 만든 스키마에서 `WithAlternatives(params ANDCVectorModel[] models)`를 한 번 호출합니다. 반환된 새 스키마의 0번은 기본 모델이고 서로 다른 대안 1~3개가 뒤따릅니다. 이 스키마로 두 프레임과 스트림을 생성하세요. `0 <= i < schema.CandidateCount` 범위에서 송수신 측을 비교할 때는 순번 대신 `schema.Candidate(i).Fingerprint`를 사용합니다. [예제와 일치 조건](models.md#model-selection)
 
-- `SelectionInterval`의 기본값은 1로, 인코딩할 때마다 탐색합니다. 30이면 다음 인코딩 최대 29회까지 선택한 모델을 재사용합니다. 바이트 예산을 넘으면 즉시 다시 탐색합니다.
+- `SelectionInterval`의 기본값은 1로, 인코딩할 때마다 탐색합니다. 30이면 이후 인코딩이 최대 29회 성공할 때까지 선택한 모델을 재사용합니다. 바이트 예산을 넘으면 즉시 다시 탐색합니다.
 - `LastCandidate`는 Compact 인코딩 또는 디코딩 성공 직후에만 읽으세요. 초기값은 −1이며 실패 시 새 후보를 나타내지 않습니다.
 - `QuantizeCorrections`는 기본 모델의 설정으로 초기화됩니다. 송신 스트림에서 바꾸면 모든 후보에 적용됩니다. [숫자 보정값을 8비트로 저장](packets.md#numeric-corrections)하는 옵션이며 회전 정밀도에는 영향을 주지 않습니다. 먼저 수신기를 업데이트하세요.
 

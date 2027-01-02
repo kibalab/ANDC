@@ -396,7 +396,7 @@ shows are unevenly represented; this is not a production compression guarantee.
 
 ### Channel selection on independent traces
 
-The initial study motivated an experimental linear ANDV encoder for repeated
+The initial study motivated a linear ANDV encoder for repeated
 controls. It starts from each channel's most frequent 8-bit value. Each
 iteration picks a source channel that most reduces the expected number of
 corrections across all outputs, choosing either a constant or a copy of a
@@ -404,7 +404,8 @@ selected channel for each output. It minimizes estimated latent plus Q8
 correction bytes across groups of four, sampling at most 4,096 training
 rows. It does not minimize MSE. The 255/256 gain centers the input on a
 power-of-two quantizer step; the runtime still checks the error bound.
-This is a validation tool, not a change to the default neural trainer.
+This is now the optional `--method channels` path in the package vector trainer.
+The default trainer remains neural. The independent evaluation rows are not used for selection.
 
 Use the same training rows. For confirmation add four **new** shows
 (`yancheng`, `wenzhou`, `show3`, `shenglong`) and the first 64 ARKit takes
@@ -418,7 +419,7 @@ python -B Validation~/performance_traces.py $inputs facial --confirm
 foreach ($name in 'musilux', 'susu') {
     foreach ($budget in 12, 36) {
         $model = "Assets/Generated/ResearchOnly-${name}ch$budget.andc"
-        python -B Validation~/fit_channels.py "$lab/Results/$name-train.csv" "$lab/$model" --bytes $budget
+        python -B Packages/com.kibalab.andc/Tools~/train_vectors.py "$lab/Results/$name-train.csv" "$lab/$model" --method channels --test "$lab/Results/$name-confirm.csv" --bytes $budget --tolerance 0.002
         & $unity -batchmode -quit -force-d3d11 -projectPath $lab -executeMethod RecordingProbe.Run -andcRecording "Results/$name-confirm.csv" $model -andcRecordingGpu -logFile "$lab/Logs/confirm-$name-$budget.log" | Out-Null
     }
 }
@@ -442,3 +443,7 @@ worst input error .0019999, worst CPU/GPU component difference 7.451e-8.
 These inputs reward repeated values. Budget 141 and 64 B respectively
 for fallback on arbitrary normalized inputs, not the observed means.
 Fitting on these sources does not grant commercial permission.
+The package trainer reproduced all four Q8 rows above in the Windows Editor on D3D11.
+Packing fallbacks (12 B / 36 B) were 1 / 0 for lighting and 4,996 / 796 for face.
+The CLI estimates matched the measured means to two decimal places and all four
+P99 and maximum sizes. These measurements are not a guarantee for other inputs.
