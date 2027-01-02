@@ -1,6 +1,6 @@
 # 벤치마크 결과
 
-[기록된 검증 결과](https://github.com/kibalab/ANDC/blob/main/Validation~/ANDC.md#measurements)입니다. Unity 2022.3.22f1, Windows x64 Mono Player, Direct3D 11, i9-13900K, RTX 4090에서 합성 입력을 사용했습니다. Gpu 대상도 시간은 C# 기준이며 셰이더 실행·네트워크 지연·렌더링은 제외합니다.
+[기록된 검증 결과](https://github.com/kibalab/ANDC/blob/main/Validation~/ANDC.md#measurements)입니다. 첫 표는 Unity 2022.3.22f1, Windows x64 Mono Player, Direct3D 11, i9-13900K, RTX 4090에서 합성 입력을 사용했습니다. Gpu 대상도 시간은 C# 기준이며 셰이더 실행·네트워크 지연·렌더링은 제외합니다.
 
 ## 크기와 시간 {#size}
 
@@ -18,6 +18,10 @@ B는 바이트입니다. 세 숫자는 최소 / 평균 / 최대이고 하나면 
 
 - **조명:** 학습에 쓰지 않은 1,200건 중 1,153건에서 예측을 사용했습니다. 절대 오차는 평균 0.000108, 최대 0.001986으로 한도 0.002 이내였습니다. 가장 큰 패킷은 **평균의 약 3.7배**라서 42 B 예산으로 보낼 수 없습니다.
 - **혼합:** 2,048회 중 절감률은 62.13~72.20%였습니다. 레벨 262,144개가 모두 0.002 한도를 지켰고 무손실 필드는 일치했습니다. 반대로 불리언 하나만 보낸 별도 시험에서는 **1 B가 21 B로 늘었습니다**.
+
+**Compact/2 별도 에디터 시험.** 12개 채널에 변화를 준 합성 조명 1,200건에서 [보정값 양자화](packets.md#numeric-corrections)로 평균 크기가 99.34 B에서 51.40 B로 줄었습니다. 최대 크기는 141 B로 같았습니다. 평균 절대 오차는 0.000429에서 0.000513으로 늘었지만 한도 0.002를 넘긴 값은 없었습니다. 예산은 평균이 아니라 최대 크기에 맞추세요. [시험 방법](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#optional-compact2-numeric-corrections)
+
+**모델 선택에 따른 차이.** 별도로 기록한 조명 큐 상태 520건에서는 모델 없이 평균 80.20 B였지만 기존 예측기는 141 B를 사용했습니다. 채널을 선택하도록 학습한 예측기는 평균 49.72 B, 최대 127 B였습니다. 연속 DMX가 아닌 큐 상태를 비교한 결과입니다. [독립 기록과 한계](https://github.com/kibalab/ANDC/blob/v0.3.0/Validation~/ANDC.md#channel-selection-on-independent-traces)
 
 ## 연속 실행 {#continuous}
 
