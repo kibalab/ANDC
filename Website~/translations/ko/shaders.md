@@ -1,12 +1,13 @@
 # 셰이더 디코딩
 
-표준 또는 Compact 패킷에는 `DecoderTarget.Gpu` 또는 `Portable`과 `ANDCData.cginc`를 사용합니다. `Cpu` 스키마에는 셰이더가 읽을 수 없는 순차 압축 모드가 포함될 수 있습니다. Portable은 표준 패킷에서만 사용할 수 있습니다.
+표준·Compact 패킷을 셰이더에서 읽을 때는 `Gpu`와 `ANDCData.cginc`를 사용합니다. 표준 패킷은 `Portable`도 지원합니다. `Cpu`는 셰이더가 읽지 못하는 모드를 선택할 수 있습니다. AND1/AND2 전용 포즈에는 [다른 파일](#dedicated-pose-format)을 사용하세요.
 
 ## 레이아웃과 패킷 연결하기 {#bind-the-layout-and-packet}
 
-[첫 예제](quickstart.md)의 스키마와 **ANDC/Read Field** 셰이더를 사용하는 머티리얼을 준비합니다. 텍스처는 한 번만 생성합니다. 계산한 폭이 `SystemInfo.maxTextureSize` 이하인지 확인하세요.
+[`ChannelLoopback.Start`](quickstart.md#run-a-round-trip)의 원래 등간격 입력을 사용합니다. CPU 결과를 출력한 다음 아래 코드를 넣고 부동소수점 렌더 텍스처를 지원하는 Unity 에디터에서 실행하세요. 같은 `packet`을 오프셋 0부터 한 번 읽습니다.
 
 ```csharp
+var material = new Material(Shader.Find("ANDC/Read Field"));
 var layout = ANDCShaderLayout.Create(schema);
 int width = (schema.MaxPacketSize + 3) / 4;
 var texture = new Texture2D(width, 1, TextureFormat.RGBA32, false, true)
@@ -17,19 +18,40 @@ var texture = new Texture2D(width, 1, TextureFormat.RGBA32, false, true)
 var upload = new byte[width * 4];
 material.SetTexture("_ANDCSchema", layout);
 material.SetTexture("_ANDCPacket", texture);
-```
 
-인코딩에 성공하면 패킷과 **실제 길이**를 전달합니다. 처음 네 바이트가 첫 픽셀의 RGBA 순서로 들어갑니다. 선형 색상으로 설정하고 밉맵과 텍스처 압축을 사용하지 않습니다. 패딩은 텍스처를 채우는 용도이며 패킷에 포함되지 않습니다.
-
-```csharp
 System.Buffer.BlockCopy(packet, 0, upload, 0, size);
 texture.LoadRawTextureData(upload);
 texture.Apply(false, false);
 material.SetInteger("_PacketBytes", size);
 material.SetInteger("_Field", 1);
+var target = RenderTexture.GetTemporary(64, 1, 0, RenderTextureFormat.ARGBFloat,
+    RenderTextureReadWrite.Linear);
+var pixels = new Texture2D(64, 1, TextureFormat.RGBAFloat, false, true);
+var previous = RenderTexture.active;
+try
+{
+    Graphics.Blit(null, target, material);
+    RenderTexture.active = target;
+    pixels.ReadPixels(new Rect(0, 0, 64, 1), 0, 0);
+    float gpuPeak = 0f;
+    for (int i = 0; i < 64; i++)
+        gpuPeak = Mathf.Max(gpuPeak, Mathf.Abs(pixels.GetPixel(i, 0).r - levels[i]));
+    Debug.Log($"GPU peak error {gpuPeak:F6}");
+}
+finally
+{
+    RenderTexture.active = previous;
+    RenderTexture.ReleaseTemporary(target);
+    Destroy(pixels);
+    Destroy(texture);
+    Destroy(layout);
+    Destroy(material);
+}
 ```
 
-이 머티리얼로 64 × 1 부동소수점 렌더 타깃에 Blit합니다. x번째 픽셀은 필드 1의 x번째 원소를 읽으므로 빨간 채널이 `x / 63`에 가까워야 합니다. `_PacketBytes = 0`은 헤더에 길이가 있는 표준 레이아웃에서만 허용됩니다. 종료 시 런타임 텍스처를 해제하고 스키마나 모델을 바꾸면 레이아웃을 다시 생성하세요.
+D3D11에서 `GPU peak error 0.001867`이 나왔습니다. 0번 픽셀은 0, 63번은 1입니다. 모두 0이라면 필드 1이 있는지, 버퍼 용량 대신 `size`를 전달했는지 확인합니다. 외부 패킷은 먼저 `_Field`를 −1로 설정하고 1 × 1 텍스처에 Blit합니다. 빨간 채널이 1이면 헤더와 CRC 검사를 통과한 것입니다. `_Field`를 1로 되돌리고 64 × 1 타깃에 다시 Blit합니다.
+
+연속으로 읽을 때는 머티리얼과 레이아웃, 텍스처를 재사용합니다. 밉맵 없이 선형 RGBA 순서로 올리고 패딩을 뺀 길이를 넘기세요. `_PacketBytes = 0`으로 길이를 추론하는 기능은 예제 셰이더의 표준 패킷에만 해당합니다. 다른 셰이더에 넘길 때는 매 프레임 `ReadPixels`를 호출할 필요가 없습니다. Player 빌드에는 머티리얼을 직렬화 필드에 연결해 셰이더를 포함하세요.
 
 ## HLSL에서 원소 하나 읽기 {#read-one-element-in-hlsl}
 
@@ -68,6 +90,8 @@ bool ReadLevel(uint byteCount, uint index, out float level)
 `ANDC/Decode Pose`와 `ANDC.cginc`는 Compact가 아닌 전용 AND1/AND2 패킷용입니다. `model.DecoderTexture`를 `_ANDCWeights`에 연결하고 폭 `model.JointCount + 2`, 높이 1인 선형 `ARGBFloat` 타깃에 Blit합니다. 픽셀 0은 Hips 위치와 w의 유효성 플래그, 픽셀 1은 Hips 회전, 픽셀 2 + i는 i번째 관절의 로컬 회전입니다. 출력은 변형된 정점이 아니라 로컬 변환 데이터입니다.
 
 `CompactPose`가 아닌 **전용** `ANDCCodec`과 함께 사용합니다. 임포트한 `ANDCModel model`에 대해 다음 버퍼를 한 번만 준비합니다.
+
+`material`은 **ANDC/Decode Pose** 머티리얼입니다. `hipsPosition`과 `hipsRotation`은 Hips의 로컬 값이고 `rotations`는 [리그 예제](poses.md#use-the-stream-directly)의 `Quaternion[]`입니다.
 
 ```csharp
 var codec = new ANDCCodec(model);
