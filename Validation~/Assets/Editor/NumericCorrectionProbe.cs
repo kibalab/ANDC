@@ -29,11 +29,38 @@ internal static class NumericCorrectionProbe
             var model = AssetDatabase.LoadAssetAtPath<ANDCVectorModel>(path);
             if (!model || !model.QuantizeCorrections) throw new Exception("Model import setting");
             Exercise(model, count);
+            if (count == 128) SelectNumeric(model);
         }
         finally
         {
             AssetDatabase.DeleteAsset(path);
         }
+    }
+
+    private static void SelectNumeric(ANDCVectorModel zero)
+    {
+        var lights = AssetDatabase.LoadAssetAtPath<ANDCVectorModel>("Assets/Generated/Lights.andc");
+        var primary = ANDCSchema.BoundedCompact(DecoderTarget.Gpu,
+            new ANDCField("values", FieldType.Float32Array, 128)
+            {
+                model = lights, tolerance = .002f, policy = CompressionPolicy.ErrorBounded
+            });
+        var group = primary.WithAlternatives(zero);
+        var sender = new ANDCStream(group) { QuantizeCorrections = true };
+        var receiver = new ANDCStream(group);
+        var frame = new ANDCFrame(group);
+        var output = new ANDCFrame(group);
+        var values = new float[128];
+        values[48] = .6f;
+        var packet = new byte[19];
+        if (!frame.TrySetArray(0, values) || !sender.TryEncode(frame, packet, out int n) || n != 19 ||
+            sender.LastCandidate != 1 || packet[8] != 28 || !receiver.TryDecode(packet, n, output) ||
+            !output.TryGetArray<float>(0, out var result) || Mathf.Abs(result[48] - .6f) > .002f)
+            throw new Exception("Smaller alternate did not fit below the primary minimum");
+        using var gpu = new NeuralProbe(Shader.Find("ANDC/Read Field"), lights, -1, true, group);
+        if (Mathf.Abs(gpu.ReadField(packet, n, 0)[48].x - .6f) > .002f)
+            throw new Exception("Alternate numeric prediction on GPU");
+        Debug.Log("ANDC numeric alternate with two-byte correction passed");
     }
 
     private static void Exercise(ANDCVectorModel model, int count)

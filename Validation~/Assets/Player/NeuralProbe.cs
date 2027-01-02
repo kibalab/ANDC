@@ -26,7 +26,8 @@ public sealed class NeuralProbe : IDisposable
     private float _worst, _gpuWorst;
     private long _bytes, _send, _apply;
 
-    public NeuralProbe(Shader shader, ANDCVectorModel model, int slots = -1, bool bounded = false)
+    public NeuralProbe(Shader shader, ANDCVectorModel model, int slots = -1, bool bounded = false,
+        ANDCSchema receiveSchema = null)
     {
         _model = model;
         _compact = slots >= 0;
@@ -44,7 +45,7 @@ public sealed class NeuralProbe : IDisposable
         _input = new ANDCFrame(schema);
         _output = new ANDCFrame(schema);
         _material = new Material(shader);
-        _layout = ANDCShaderLayout.Create(schema);
+        _layout = ANDCShaderLayout.Create(receiveSchema ?? schema);
         _material.SetTexture("_ANDCSchema", _layout);
         _buffer = new byte[(schema.MaxPacketSize + 3) & ~3];
         if (_compact)

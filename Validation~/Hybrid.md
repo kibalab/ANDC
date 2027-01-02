@@ -253,6 +253,33 @@ mobile, IL2CPP or live network testing.
 
 ## Linear calibration
 
+### Optional Compact/2 predictor selection
+
+Run `ModelSelectionProbe.Run` after preparing Linear128, Extended128 and
+Calibrated128 in that order. Supply Challenge, Blind, and optionally the
+additional motion described below. Every candidate has the same 51 joints,
+Adaptive search and .25 degree cap. Receivers register models in reverse order.
+The test checks every CPU result, samples GPU rotations, measures only the
+sender encode call and checks zero steady-state allocations for encode/decode.
+It checks every exact selection against all three independent encoders.
+
+Unity 2022.3.22f1 Editor, D3D11. Values are **mean B / peak B** with no cap.
+
+| Split | Linear128 | Best of three each frame | Reselect every 30 |
+| --- | --- | --- | --- |
+| Challenge | 123.57 / 141 | 118.31 / 125 | 119.32 / 131 |
+| Blind | 118.36 / 127 | 117.68 / 120 | 118.22 / 127 |
+| Additional motion | 146.34 / 181 | 140.45 / 158 | 142.59 / 192 |
+
+On the additional motion, mean encode times were 61.42, 184.66 and
+66.01 us, respectively. The interval trades optimality for time and can
+increase peak size. Passing **160 B** to the encoder forces a new search
+if the last winner cannot fit. With the 30-frame interval, accepted packets
+changed from 6,125 to 6,179 of 6,179; mean 142.31 B, peak 159 B, 66.83 us.
+Both approaches accepted every Challenge and Blind frame at this cap.
+Packet sizes include ANDC framing only. Reusing the winner requires no
+receiver history. Fit and quality on other productions are not guaranteed.
+
 ### Additional generalization check
 
 Run `Fixture.Generalization` in the validation project with the three generated
