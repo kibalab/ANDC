@@ -393,3 +393,52 @@ frames came entirely from framing, not inference. Standard compression
 was smaller on average for these cues. Every Compact result matched CPU
 on GPU, with at most .0019608 deviation from input. The five evaluation
 shows are unevenly represented; this is not a production compression guarantee.
+
+### Channel selection on independent traces
+
+The initial study motivated an experimental linear ANDV encoder for repeated
+controls. It starts from each channel's most frequent 8-bit value. Each
+iteration picks a source channel that most reduces the expected number of
+corrections across all outputs, choosing either a constant or a copy of a
+selected channel for each output. It minimizes estimated latent plus Q8
+correction bytes across groups of four, sampling at most 4,096 training
+rows. It does not minimize MSE. The 255/256 gain centers the input on a
+power-of-two quantizer step; the runtime still checks the error bound.
+This is a validation tool, not a change to the default neural trainer.
+
+Use the same training rows. For confirmation add four **new** shows
+(`yancheng`, `wenzhou`, `show3`, `shenglong`) and the first 64 ARKit takes
+from 20250814 in ZIP order. Exclude exact matches to both earlier splits:
+37 lighting states and zero facial frames. These are the same two
+noncommercial studies cited above. Do not distribute their fitted weights.
+
+```powershell
+python -B Validation~/performance_traces.py $inputs lighting --confirm
+python -B Validation~/performance_traces.py $inputs facial --confirm
+foreach ($name in 'musilux', 'susu') {
+    foreach ($budget in 12, 36) {
+        $model = "Assets/Generated/ResearchOnly-${name}ch$budget.andc"
+        python -B Validation~/fit_channels.py "$lab/Results/$name-train.csv" "$lab/$model" --bytes $budget
+        & $unity -batchmode -quit -force-d3d11 -projectPath $lab -executeMethod RecordingProbe.Run -andcRecording "Results/$name-confirm.csv" $model -andcRecordingGpu -logFile "$lab/Logs/confirm-$name-$budget.log" | Out-Null
+    }
+}
+```
+
+Also run the same confirmation split with the original 12 B model.
+All figures include ANDC overhead only. Compact/2 with Q8 corrections;
+the last two columns use maximum latent budgets, **not** packet limits.
+
+| Input | Standard, no model (mean B) | Original 12 B predictor (mean B) | Selected, 12 B (mean / p99 / peak B) | Selected, 36 B (mean / p99 / peak B) |
+| --- | ---: | ---: | ---: | ---: |
+| Lighting, 520 states | 80.20 | 141 | 53.94 / 137 / 141 | 49.72 / 105 / 127 |
+| Face, 7,802 frames | 76 | 64 | 62.03 / 64 / 64 | 58.40 / 64 / 64 |
+
+At 12 B both models selected eight inputs. At 36 B lighting used 16 inputs
+(20 latent bytes) and face used 32 (36 bytes). Prediction was used on
+520/520 and 7,006/7,802 rows respectively at the larger budget; the rest
+fell back to packing. With float corrections instead, the corresponding
+means were 75.40 and 63.33 B. All Compact results were read back on D3D11:
+worst input error .0019999, worst CPU/GPU component difference 7.451e-8.
+These inputs reward repeated values. Budget 141 and 64 B respectively
+for fallback on arbitrary normalized inputs, not the observed means.
+Fitting on these sources does not grant commercial permission.

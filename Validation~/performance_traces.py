@@ -10,6 +10,7 @@ CHANNELS = ("DIM", "COLORRGB1", "COLORRGB2", "COLORRGB3")
 TRAIN = ("dancestep", "darkstar", "dont_talk", "feizhu", "houlai", "jellykindom",
          "qianliwanli", "sanshengwanwu", "show0", "show2", "show4", "show6", "viva")
 TEST = ("in_the_city", "kingold", "lovelikehoney", "madong", "show9")
+CONFIRM = ("yancheng", "wenzhou", "show3", "shenglong")
 
 
 def lighting(folder, names):
@@ -65,7 +66,7 @@ def facial(folder):
     return np.concatenate(clips)
 
 
-def export(name, train, test):
+def export(name, train, test, confirm=None):
     seen = {row.tobytes() for row in train}
     keep = [row.tobytes() not in seen for row in test]
     if not any(keep):
@@ -73,7 +74,15 @@ def export(name, train, test):
     root = Path(__file__).resolve().parent / "Results"
     root.mkdir(exist_ok=True)
     print(f"{name}: train={len(train)} test={sum(keep)} overlaps={len(test) - sum(keep)}")
-    for split, values in (("train", train), ("test", test[keep])):
+    parts = {"train": train, "test": test[keep]}
+    if confirm is not None:
+        seen.update(row.tobytes() for row in test)
+        keep = [row.tobytes() not in seen for row in confirm]
+        if not any(keep):
+            raise ValueError(f"{name}: no independent confirmation samples")
+        parts["confirm"] = confirm[keep]
+        print(f"{name}: confirm={sum(keep)} overlaps={len(confirm) - sum(keep)}")
+    for split, values in parts.items():
         np.savetxt(root / f"{name}-{split}.csv", values, delimiter=",", fmt="%.9g")
 
 
@@ -81,11 +90,14 @@ def main():
     parser = argparse.ArgumentParser(description="Prepare offline, noncommercial performance validation traces")
     parser.add_argument("folder", type=Path)
     parser.add_argument("kind", choices=("lighting", "facial"))
+    parser.add_argument("--confirm", action="store_true")
     args = parser.parse_args()
     if args.kind == "lighting":
-        export("musilux", lighting(args.folder, TRAIN), lighting(args.folder, TEST))
+        export("musilux", lighting(args.folder, TRAIN), lighting(args.folder, TEST),
+               lighting(args.folder, CONFIRM) if args.confirm else None)
     else:
-        export("susu", facial(args.folder / "20250826"), facial(args.folder / "20250805"))
+        export("susu", facial(args.folder / "20250826"), facial(args.folder / "20250805"),
+               facial(args.folder / "20250814") if args.confirm else None)
 
 
 if __name__ == "__main__":
