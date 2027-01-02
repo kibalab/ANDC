@@ -240,6 +240,25 @@ public sealed class PoseBench
         perBone.WriteLine("set,model,joint,maxDegrees");
         var rig = UnityEngine.Object.Instantiate(prefab).GetComponent<Animator>();
         rig.Rebind();
+        if (label == "generalization")
+        {
+            try
+            {
+                foreach (var candidate in models)
+                {
+                    var samples = Read(root, label, candidate);
+                    foreach (var search in new[] { PoseSearch.Adaptive, PoseSearch.Standard })
+                    foreach (float degrees in new[] { .25f, .20f })
+                    {
+                        var test = new PoseBench($"{candidate.name}-{search}-{degrees:F2}", candidate,
+                            ANDCSchema.BoundedPose(candidate.VectorModel, degrees), search);
+                        test.Measure(label, samples, rig, log, perBone);
+                    }
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(rig.gameObject); }
+            return;
+        }
         if (label == "calibration")
         {
             var candidates = new[] { model, models.Single(m => m.name == "Extended128"),

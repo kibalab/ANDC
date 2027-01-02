@@ -30,6 +30,18 @@ public static class Fixture
     public static void ExportChallenge() => ExportSet("Challenge");
     public static void ExportBlind() => ExportSet("Blind");
 
+    public static void Generalization()
+    {
+        var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Fixtures/Generalization.anim");
+        if (!clip || !clip.humanMotion) throw new InvalidDataException("Supply a separate Humanoid Generalization.anim");
+        var models = new[] { "Linear128", "Extended128", "Calibrated128" }
+            .Select(name => AssetDatabase.LoadAssetAtPath<K13A.ANDC.ANDCModel>("Assets/Generated/" + name + ".andc"))
+            .ToArray();
+        Directory.CreateDirectory("Results");
+        PoseExporter.Export(Rig, new[] { clip }, 30, "Results/generalization.andcposes");
+        PoseBench.Run(models, Rig, "Results", "generalization");
+    }
+
     private static void ExportSet(string group)
     {
         var clips = Clips("Assets/Fixtures/" + group);
