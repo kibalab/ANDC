@@ -46,7 +46,7 @@ uint ANDCTextureWord(uint2 origin, uint word)
 struct ANDCView
 {
     uint2 origin;
-    uint length, count, cap, flags, fixedStart, directory, columns, target, compact, control;
+    uint length, count, cap, flags, fixedStart, directory, columns, target, compact, control, schemaRow;
 };
 
 struct ANDCFieldView
@@ -75,7 +75,24 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
     if (bytes < 13 || bytes > 65535) return false;
     uint4 id = (uint4)_ANDCSchema.Load(int3(0,0,0));
     uint4 shape = (uint4)_ANDCSchema.Load(int3(1,0,0));
-    uint4 fixedLayout = (uint4)_ANDCSchema.Load(int3(ANDCMaxPrecision, 0, 0));
+    if (shape.x == 0)
+    {
+        if (shape.y < 2 || shape.y > 4) return false;
+        uint2 key = uint2(ANDC_WORD(origin, 0u), ANDC_WORD(origin, 1u));
+        [loop] for (uint i = 0; i < shape.y; i++)
+        {
+            uint at = (uint)_ANDCSchema.Load(int3(2 + i, 0, 0)).x;
+            id = (uint4)_ANDCSchema.Load(int3(0, at, 0));
+            if (all(key == (id.xz | (id.yw << 16))))
+            {
+                v.schemaRow = at;
+                break;
+            }
+        }
+        if (v.schemaRow == 0) return false;
+        shape = (uint4)_ANDCSchema.Load(int3(1, v.schemaRow, 0));
+    }
+    uint4 fixedLayout = (uint4)_ANDCSchema.Load(int3(ANDCMaxPrecision, v.schemaRow, 0));
     if (fixedLayout.y != 0)
     {
         if (bytes > shape.z || ANDC_WORD(origin, 0u) != (id.x | (id.y << 16)) ||
@@ -95,7 +112,7 @@ bool ANDCTryOpen(uint2 origin, uint bytes, out ANDCView v)
             {
                 if (bytes != shape.z) return false;
                 v.flags = ANDCRawFlag;
-                fixedLayout.x = (uint)_ANDCSchema.Load(int3(ANDCRawColumn, 0, 0)).x;
+                fixedLayout.x = (uint)_ANDCSchema.Load(int3(ANDCRawColumn, v.schemaRow, 0)).x;
             }
             else if (v.control != ANDCPackedBlock && v.control != ANDCRawBlock && v.control != ANDCQuantizedCorrections &&
                      ((v.control & 0x10u) != 0 || (v.control & 0x84u) == 0x84u)) return false;
@@ -153,7 +170,7 @@ bool ANDCTryField(ANDCView v, uint field, out ANDCFieldView f)
     f = (ANDCFieldView)0;
     if (field >= v.count) return false;
     if ((v.flags & ANDCPresenceFlag) != 0 && ANDCBits(v.origin, 128 + field, 1) == 0) return false;
-    uint row = field + 1;
+    uint row = v.schemaRow + field + 1;
     uint4 info = (uint4)_ANDCSchema.Load(int3(0,row,0));
     float4 layout = _ANDCSchema.Load(int3(1,row,0));
     uint col = (uint)layout.x;
