@@ -253,6 +253,38 @@ mobile, IL2CPP or live network testing.
 
 ## Linear calibration
 
+### Additional generalization check
+
+Run `Fixture.Generalization` in the validation project with the three generated
+models below, the original 51-joint rig and an independent Humanoid animation
+at `Assets/Fixtures/Generalization.anim`. The clip is not included. This writes
+`Results/generalization.csv` and `Results/generalization-bones.csv`. Do not
+replace an evaluation clip with training data. Run all three models against
+the same joint order, animation and rate. Hips are synthetic.
+
+Unity 2022.3.22f1 Editor, D3D11, a separate local dance animation at 30 Hz
+(6,179 poses). The export samples before the clip end. Neither this motion
+nor its retargeted rotations were used for fitting these weights. This is
+one additional sequence, not a general claim about live performers.
+
+| Model / preset | Mean / p99 / max B | Mean / max angle (degrees) | Mean hand/foot error (mm) | Median encode / decode us |
+| --- | --- | --- | ---: | --- |
+| Linear128 Adaptive .25 | 146.34 / 159 / 181 | .08049 / .24974 | 1.387 | 60.9 / 19.7 |
+| Extended128 Adaptive .25 | 141.31 / 158 / 166 | .08534 / .24975 | 1.414 | 63.3 / 20.2 |
+| Calibrated128 Adaptive .25 | 161.37 / 208 / 228 | .07046 / .24974 | .886 | 62.3 / 20.1 |
+| Linear128 Standard .20 | 177.95 / 218 / 247 | .07231 / .19975 | 1.085 | 65.3 / 21.3 |
+| Extended128 Standard .20 | 158.17 / 212 / 237 | .07663 / .19975 | 1.202 | 61.9 / 20.3 |
+| Calibrated128 Standard .20 | 188.53 / 235 / 252 | .06410 / .19975 | .933 | 67.0 / 21.8 |
+| Calibrated128 Adaptive .20 | 168.91 / 215 / 231 | .05982 / .19975 | .811 | 63.6 / 20.5 |
+
+All 12 combinations of the two searches and limits passed the angle checks and
+allocated zero managed bytes in the timed loop. Calibrated128 improved endpoint
+accuracy, but increased the packet tail. Standard did not consistently beat
+Adaptive. Do not assume 160 B is a guaranteed capacity or use the earlier
+calibration ranking to choose a model for a different production.
+
+### Training sets
+
 The first calibration run used the same 6,770 poses as Linear128. Although
 the 820-frame development clip improved in Standard, the Adaptive 0.25
 mean packet on the three original evaluation sets increased from 123.845
